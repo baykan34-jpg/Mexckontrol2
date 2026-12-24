@@ -20,7 +20,7 @@ header{padding:17px 18px 14px;background:#080e18f2}
 <div class="market"><div class="quote"><div class="qhead"><span>BINANCE · BTCUSDT</span><span>●</span></div><div class="price" id="btcBin">—</div><div class="change" id="btcBinCh">Piyasa verisi bekleniyor</div></div><div class="quote"><div class="qhead"><span>MEXC · BTC_USDT</span><span>●</span></div><div class="price" id="btcMexc">—</div><div class="change" id="btcMexcCh">Piyasa verisi bekleniyor</div></div></div>
 <div class="section"><h2>Piyasa özeti</h2><span class="hint" id="updated">Başlatılıyor…</span></div>
 <div class="stats"><div class="stat"><strong id="nLong" style="color:var(--green)">0</strong><span>LONG fırsatı</span></div><div class="stat"><strong id="nShort" style="color:var(--red)">0</strong><span>SHORT fırsatı</span></div><div class="stat"><strong id="nScan">0</strong><span>Taranan parite</span></div></div>
-<div class="section"><h2>Sinyal merkezi</h2><div class="toolbar"><button onclick="scan()">↻ Tara</button></div></div>
+<div class="section"><h2>Sinyal merkezi</h2><span class="hint" id="listCaption">Borsa sinyalleri</span><div class="toolbar"><button onclick="scan()">↻ Tara</button></div></div>
 <div class="tabs"><button class="tab active" data-mode="common">Ortak sinyaller</button><button class="tab" data-mode="binance">Binance</button><button class="tab" data-mode="mexc">MEXC</button><button class="tab" data-mode="long">LONG 20</button><button class="tab" data-mode="short">SHORT 20</button></div>
 <div id="signals" class="list"><div class="empty">Piyasa taraması hazırlanıyor…</div></div>
 <div id="detail" class="detail"><div class="top"><b id="dTitle">Coin analizi</b><button onclick="closeDetail()">Kapat ✕</button></div><div class="sub" id="dSub"></div><canvas id="chart" width="700" height="260"></canvas><div class="grid2" id="metrics"></div></div>
@@ -54,7 +54,7 @@ header{padding:17px 18px 14px;background:#080e18f2}
 <script>
 const $=id=>document.getElementById(id);let mode='common',data={binance:[],mexc:[]},marketInfo={binance:null,mexc:null},selected=null,klines=[],paper=JSON.parse(localStorage.getItem('xtraPaper')||'{"balance":1000,"positions":[]}');
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:6});const pct=n=>(n>=0?'+':'')+n.toFixed(2)+'%';
-async async function get(url){let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
+async function get(url){let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
 async function scan(){
  $('updated').textContent='Borsalardan fiyat verisi alınıyor…';
  const btn=document.querySelector('.toolbar button');if(btn)btn.disabled=true;
@@ -85,7 +85,6 @@ async function scan(){
   $('nScan').textContent=String((br.status==='fulfilled'?60:0)+(mr.status==='fulfilled'?60:0));
   render();
   $('updated').textContent=(br.status==='fulfilled'||mr.status==='fulfilled')?'Son güncelleme '+new Date().toLocaleTimeString('tr-TR'):'Borsa bağlantısı kurulamadı';
-  $('liveStatus')?.textContent;
  }catch(e){$('updated').textContent='Veri hatası: '+(e.message||'bağlantı kurulamadı');console.error('XTRA scan error',e)}
  finally{if(btn)btn.disabled=false}
 }
