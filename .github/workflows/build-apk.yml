@@ -19,6 +19,51 @@ jobs:
         run: |
           mkdir -p app/src/main/assets
           cp xtra-pro/index.html app/src/main/assets/index.html
+      - name: Enable Android WebView network access for exchange APIs
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import xml.etree.ElementTree as ET
+
+          manifest = Path("app/src/main/AndroidManifest.xml")
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          ns = "{http://schemas.android.com/apk/res/android}"
+          has_internet = any(
+              el.tag == "uses-permission" and el.get(ns + "name") == "android.permission.INTERNET"
+              for el in root
+          )
+          if not has_internet:
+              perm = ET.Element("uses-permission")
+              perm.set(ns + "name", "android.permission.INTERNET")
+              root.insert(0, perm)
+              tree.write(manifest, encoding="utf-8", xml_declaration=True)
+
+          java_files = list(Path("app/src/main/java").rglob("*.java"))
+          target = next((p for p in java_files if "WebView" in p.read_text(encoding="utf-8")), None)
+          if target is None:
+              raise SystemExit("Could not locate Android WebView Activity source")
+          src = target.read_text(encoding="utf-8")
+          if "setAllowUniversalAccessFromFileURLs(true)" not in src:
+              m = re.search(r'WebView\\s+(\\w+)\\s*=\\s*[^;]*findViewById\\([^;]+;', src)
+              if not m:
+                  m = re.search(r'(\\w+)\\s*=\\s*\\(WebView\\)\\s*findViewById\\([^;]+;', src)
+              if not m:
+                  raise SystemExit("Could not safely locate WebView initialization in " + str(target))
+              view = m.group(1)
+              block = (
+                  "\\n        " + view + ".getSettings().setJavaScriptEnabled(true);" +
+                  "\\n        " + view + ".getSettings().setDomStorageEnabled(true);" +
+                  "\\n        " + view + ".getSettings().setAllowFileAccess(true);" +
+                  "\\n        " + view + ".getSettings().setAllowContentAccess(true);" +
+                  "\\n        " + view + ".getSettings().setAllowUniversalAccessFromFileURLs(true);" +
+                  "\\n        " + view + ".getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);"
+              )
+              src = src[:m.end()] + block + src[m.end():]
+              target.write_text(src, encoding="utf-8")
+          print("Internet permission and WebView exchange API access configured.")
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
