@@ -42,17 +42,19 @@ html{scroll-behavior:smooth;scroll-padding-top:86px}body{padding-bottom:90px}
  </div>
  <div class="grid2">
   <label class="hint">İşlem yönü<select id="tradeSide" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"><option value="LONG">LONG · Yükseliş</option><option value="SHORT">SHORT · Düşüş</option></select></label>
-  <label class="hint">Kaldıraç<select id="tradeLeverage" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"><option>1</option><option>2</option><option selected>10</option></select></label>
+  <label class="hint">Kaldıraç (x)<input id="tradeLeverage" type="number" min="1" max="200" step="1" inputmode="numeric" value="10" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"></label>
  </div>
  <div class="grid2">
   <label class="hint">Giriş fiyatı (USDT)<input id="tradeEntry" type="number" step="any" inputmode="decimal" placeholder="İstediğin fiyat" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"></label>
-  <label class="hint">Teminat (USDT)<input id="tradeMargin" type="number" step="any" inputmode="decimal" value="30" max="30" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"></label>
+  <label class="hint">Teminat (USDT)<input id="tradeMargin" type="number" step="any" min="0.1" inputmode="decimal" value="30" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"></label>
  </div>
  <div class="grid2">
   <label class="hint">Stop-loss fiyatı (zorunlu · zarar sınırı %14 teminat)<input id="tradeStop" type="number" step="any" inputmode="decimal" placeholder="Fiyat" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"></label>
   <label class="hint">Take-profit (isteğe bağlı)<input id="tradeTarget" type="number" step="any" inputmode="decimal" placeholder="Fiyat" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"></label>
  </div>
- <div class="metric"><small>Pozisyon büyüklüğü / nominal</small><b id="tradeNotional">250.00 USDT</b><small id="tradeHint">Teminat × kaldıraç. Emir yalnızca simülasyona kaydedilir.</small></div>
+ <div class="metric"><small>Yaklaşık pozisyon büyüklüğü / nominal</small><b id="tradeNotional">300.00 USDT</b><small id="tradeHint">Teminat × kaldıraç. Bu değer MEXC emri değildir.</small></div>
+ <button onclick="openMexcSelected()" style="background:#124438;border-color:#1a8b70;color:#7cf0ca;padding:14px">↗ MEXC UYGULAMASINDA COİNİ AÇ</button>
+ <div class="hint">MEXC açıldığında kaldıraç ve teminatı borsa ekranında ayrıca kontrol edip kendin gir. Bu düğme emir göndermez.</div>
  <button onclick="openManualTrade()" style="background:#124438;border-color:#1a8b70;color:#7cf0ca;padding:13px">＋ SANAL POZİSYON AÇ</button>
  <div class="hint">Gerçek emir gönderilmez. Seçtiğin giriş fiyatı, kaldıraç ve teminat kullanılır. Komisyon/funding şimdilik hesaba katılmaz.</div>
 </div>
@@ -166,7 +168,9 @@ function closeDetail(){$('detail').classList.remove('show')}
 function prepareTrade(side){if(!selected){alert('Önce bir coin seç.');return}const ex=selected.exchange==='BOTH'?'mexc':selected.exchange;const sym=selected.symbol;$('tradeExchange').value=ex;$('tradeSymbol').value=sym;$('tradeSide').value=side;const p=latestPrice(ex,sym)||selected.price;$('tradeEntry').value=p?String(p):'';const highs=(selected.highs||[]).slice(-30),lows=(selected.lows||[]).slice(-30);const risk=Number(selected.risk||p*0.01);$('tradeStop').value=String(side==='LONG'?p-risk:p+risk);$('tradeTarget').value=String(side==='LONG'?p+2*risk:p-2*risk);updateTradePreview();$('trade-panel').scrollIntoView({behavior:'smooth',block:'start'})}
 function save(){localStorage.setItem('xtraPaper',JSON.stringify(paper));renderPaper()}
 function latestPrice(exchange,symbol){let arr=data[exchange]||[];let x=arr.find(v=>v.symbol===symbol);if(x)return x.price;if(exchange==='binance'&&symbol==='BTCUSDT'&&marketInfo.binance)return Number(marketInfo.binance.lastPrice);if(exchange==='mexc'&&symbol==='BTC_USDT'&&marketInfo.mexc)return Number(marketInfo.mexc.lastPrice||marketInfo.mexc.fairPrice);return null}
-function updateTradePreview(){let lev=Number($('tradeLeverage').value||1),margin=Number($('tradeMargin').value||0);$('tradeNotional').textContent=fmt(lev*margin)+' USDT';let ex='mexc',sym=$('tradeSymbol').value.trim().toUpperCase();let p=latestPrice(ex,sym);$('tradeHint').textContent=p?'Anlık referans fiyatı: '+fmt(p)+' USDT · Emir sadece simülasyona kaydedilir.':'Teminat × kaldıraç. Coin verisi taramada bulunursa anlık fiyat gösterilir.'}
+function updateTradePreview(){let lev=Number($('tradeLeverage').value||1),margin=Number($('tradeMargin').value||0);$('tradeNotional').textContent=fmt(lev*margin)+' USDT';let ex='mexc',sym=$('tradeSymbol').value.trim().toUpperCase();let p=latestPrice(ex,sym);$('tradeHint').textContent=p?'Anlık referans fiyatı: '+fmt(p)+' USDT · MEXC ekranında ayrıca kontrol et.':'Teminat × kaldıraç. Bu yalnızca yaklaşık nominal büyüklüktür.'}
+function mexcContractSymbol(sym){let s=String(sym||'').toUpperCase().replace(/\//g,'_');if(s.endsWith('USDT')&&!s.endsWith('_USDT'))s=s.slice(0,-4)+'_USDT';return s}
+function openMexcSelected(){let sym=mexcContractSymbol($('tradeSymbol').value.trim());if(!sym||!sym.includes('_USDT')){alert('Önce MEXC USDT paritesi olan bir coin seç.');return}let lev=Number($('tradeLeverage').value),margin=Number($('tradeMargin').value);if(!Number.isFinite(lev)||lev<1||lev>200||!Number.isFinite(margin)||margin<=0){alert('Teminat ve kaldıraç değerlerini kontrol et.');return}let url='https://www.mexc.com/futures/'+encodeURIComponent(sym);window.location.href=url}
 function populateCoins(){
  let symbols=[...new Set([...markets.binance.map(x=>x.symbol),...markets.mexc.map(x=>x.symbol)])].sort();
  $('coinOptions').innerHTML=symbols.map(x=>'<option value="'+x+'"></option>').join('');
@@ -195,8 +199,7 @@ function openManualTrade(){
  const lev=Number($('tradeLeverage').value);
  const stop=Number($('tradeStop').value);
  const target=Number($('tradeTarget').value)||null;
- if(!sym||!Number.isFinite(entry)||entry<=0||!Number.isFinite(margin)||margin<=0||!Number.isFinite(lev)||lev<1||lev>10){alert('Coin, geçerli giriş fiyatı, teminat ve en fazla 10x kaldıraç gir.');return}
- if(margin>30){alert('Güvenlik sınırı: işlem başına teminat en fazla 30 USDT.');return}
+ if(!sym||!Number.isFinite(entry)||entry<=0||!Number.isFinite(margin)||margin<=0||!Number.isFinite(lev)||lev<1||lev>200){alert('Coin, geçerli giriş fiyatı, teminat ve 1-200x arası kaldıraç gir.');return}
  if(!Number.isFinite(stop)||stop<=0){alert('Güvenlik kuralı: stop-loss zorunludur.');return}
  if(paper.positions.some(p=>p.exchange===ex&&p.symbol===sym)){alert('Bu paritede zaten açık sanal pozisyon var.');return}
  if((side==='LONG'&&stop>=entry)||(side==='SHORT'&&stop<=entry)){alert('Stop fiyatı işlem yönüne uygun değil.');return}
