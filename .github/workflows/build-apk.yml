@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Extract project ZIP
-        run: unzip -o MEXC_KONTROL.zip -d .
+        unzip -o MEXC_KONTROL_V3_Kaynak.zip -d .
 
       - uses: actions/setup-java@v4
         with:
