@@ -58,6 +58,27 @@ jobs:
           if target is None:
               raise SystemExit("WebView Activity not found")
           src = target.read_text(encoding="utf-8")
+          if "setWebViewClient(new android.webkit.WebViewClient()" not in src:
+              lines = src.splitlines()
+              index = next((i for i, line in enumerate(lines) if ".getSettings().setJavaScriptEnabled(true)" in line), None)
+              if index is None:
+                  raise SystemExit("JavaScript-enabled WebView settings not found for external app links")
+              view = lines[index].split(".getSettings()", 1)[0].strip()
+              indent = lines[index][:len(lines[index])-len(lines[index].lstrip())]
+              handler = [
+                  indent + view + ".setWebViewClient(new android.webkit.WebViewClient() {",
+                  indent + "    @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView v, String url) {",
+                  indent + "        if (url != null && url.startsWith(\"intent://\")) {",
+                  indent + "            try { android.content.Intent i = android.content.Intent.parseUri(url, android.content.Intent.URI_INTENT_SCHEME); startActivity(i); return true; }",
+                  indent + "            catch (Exception e) { return true; }",
+                  indent + "        }",
+                  indent + "        return false;",
+                  indent + "    }",
+                  indent + "});"
+              ]
+              lines[index+1:index+1] = handler
+              target.write_text("\\n".join(lines)+"\\n", encoding="utf-8")
+
           if "setAllowUniversalAccessFromFileURLs(true)" not in src:
               lines = src.splitlines()
               index = next((i for i, line in enumerate(lines) if ".getSettings().setJavaScriptEnabled(true)" in line), None)
