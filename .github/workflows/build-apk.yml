@@ -1,10 +1,9 @@
-
-name: Build MEXC APK
+name: Build XTRA TRADE PRO APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, xtra-trade-pro]
 
 permissions:
   contents: read
@@ -12,26 +11,25 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
-
-      - name: Extract project ZIP
+      - name: Extract base Android project
         run: unzip -o MEXC_KONTROL_V3_Kaynak.zip -d .
-
+      - name: Apply XTRA TRADE PRO dashboard
+        run: |
+          mkdir -p app/src/main/assets
+          cp xtra-pro/index.html app/src/main/assets/index.html
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
       - name: Build APK
-        run: gradle :app:assembleDebug
-
+        run: gradle :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: MEXC-KONTROL-APK
+          name: XTRA-TRADE-PRO-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
