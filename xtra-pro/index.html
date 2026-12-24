@@ -54,8 +54,41 @@ header{padding:17px 18px 14px;background:#080e18f2}
 <script>
 const $=id=>document.getElementById(id);let mode='common',data={binance:[],mexc:[]},marketInfo={binance:null,mexc:null},selected=null,klines=[],paper=JSON.parse(localStorage.getItem('xtraPaper')||'{"balance":1000,"positions":[]}');
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:6});const pct=n=>(n>=0?'+':'')+n.toFixed(2)+'%';
-async function get(url){let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
-async function scan(){ $('updated').textContent='Taranıyor…';try{const [b,m]=await Promise.allSettled([get('https://fapi.binance.com/fapi/v1/ticker/24hr'),get('https://contract.mexc.com/api/v1/contract/ticker')]);if(b.status==='fulfilled'){const a=b.value.filter(x=>x.symbol.endsWith('USDT')).sort((x,y)=>Number(y.quoteVolume)-Number(x.quoteVolume)).slice(0,60);marketInfo.binance=a.find(x=>x.symbol==='BTCUSDT')||null;data.binance=await analyze('binance',a.map(x=>x.symbol),a)}if(m.status==='fulfilled'){const arr=m.value.data||[];const a=arr.filter(x=>x.symbol&&x.symbol.endsWith('_USDT')).sort((x,y)=>Number(y.amount24)-Number(x.amount24)).slice(0,60);marketInfo.mexc=a.find(x=>x.symbol==='BTC_USDT')||null;data.mexc=await analyze('mexc',a.map(x=>x.symbol),a)}$('nScan').textContent=data.binance.length+data.mexc.length;render();$('updated').textContent='Son güncelleme '+new Date().toLocaleTimeString('tr-TR');}catch(e){$('updated').textContent='Veri bağlantısı kontrol ediliyor';console.log(e)}}
+async async function get(url){let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
+async function scan(){
+ $('updated').textContent='Borsalardan fiyat verisi alınıyor…';
+ const btn=document.querySelector('.toolbar button');if(btn)btn.disabled=true;
+ try{
+  const results=await Promise.allSettled([
+   get('https://fapi.binance.com/fapi/v1/ticker/24hr'),
+   get('https://contract.mexc.com/api/v1/contract/ticker')
+  ]);
+  const br=results[0],mr=results[1];
+  if(br.status==='fulfilled'&&Array.isArray(br.value)){
+   const btc=br.value.find(x=>x.symbol==='BTCUSDT');marketInfo.binance=btc||null;
+   const a=br.value.filter(x=>x.symbol&&x.symbol.endsWith('USDT')).sort((x,y)=>Number(y.quoteVolume||0)-Number(x.quoteVolume||0)).slice(0,60);
+   data.binance=[];
+   if(btc){$('btcBin').textContent=fmt(btc.lastPrice);$('btcBinCh').textContent=(Number(btc.priceChangePercent)>=0?'+':'')+Number(btc.priceChangePercent).toFixed(2)+'% · 24s';$('btcBinCh').className='change '+(Number(btc.priceChangePercent)<0?'down':'')}
+   $('updated').textContent='Binance fiyatları geldi · Teknik analiz yapılıyor…';
+   render();
+   data.binance=await analyze('binance',a.map(x=>x.symbol),a);
+  }else{marketInfo.binance=null;data.binance=[];$('btcBin').textContent='—';$('btcBinCh').textContent='Binance verisi alınamadı'}
+  if(mr.status==='fulfilled'&&mr.value&&Array.isArray(mr.value.data)){
+   const arr=mr.value.data;const btc=arr.find(x=>x.symbol==='BTC_USDT');marketInfo.mexc=btc||null;
+   const a=arr.filter(x=>x.symbol&&x.symbol.endsWith('_USDT')).sort((x,y)=>Number(y.amount24||y.volume24||0)-Number(x.amount24||x.volume24||0)).slice(0,60);
+   data.mexc=[];
+   if(btc){const p=Number(btc.lastPrice||btc.fairPrice||btc.indexPrice);if(p){$('btcMexc').textContent=fmt(p);const ch=Number(btc.riseFallRate||0)*100;$('btcMexcCh').textContent=(ch>=0?'+':'')+ch.toFixed(2)+'% · 24s';$('btcMexcCh').className='change '+(ch<0?'down':'')}}
+   $('updated').textContent='MEXC fiyatları geldi · Teknik analiz yapılıyor…';
+   render();
+   data.mexc=await analyze('mexc',a.map(x=>x.symbol),a);
+  }else{marketInfo.mexc=null;data.mexc=[];$('btcMexc').textContent='—';$('btcMexcCh').textContent='MEXC verisi alınamadı'}
+  $('nScan').textContent=String((br.status==='fulfilled'?60:0)+(mr.status==='fulfilled'?60:0));
+  render();
+  $('updated').textContent=(br.status==='fulfilled'||mr.status==='fulfilled')?'Son güncelleme '+new Date().toLocaleTimeString('tr-TR'):'Borsa bağlantısı kurulamadı';
+  $('liveStatus')?.textContent;
+ }catch(e){$('updated').textContent='Veri hatası: '+(e.message||'bağlantı kurulamadı');console.error('XTRA scan error',e)}
+ finally{if(btn)btn.disabled=false}
+}
 async function analyze(exchange,symbols,tickers){let out=[];for(let i=0;i<symbols.length;i+=8){let batch=symbols.slice(i,i+8);let res=await Promise.allSettled(batch.map(async sym=>{let url=exchange==='binance'?'https://fapi.binance.com/fapi/v1/klines?symbol='+sym+'&interval=15m&limit=100':'https://contract.mexc.com/api/v1/contract/kline/'+sym+'?interval=Min15&limit=100';let raw=await get(url);let rows=exchange==='binance'?raw:(raw.data?.time||[]).map((t,j)=>[t,raw.data.open[j],raw.data.high[j],raw.data.low[j],raw.data.close[j],raw.data.vol[j]]);let c=rows.map(x=>Number(x[4])).filter(Number.isFinite);if(c.length<55)return null;let rsi=RSI(c,14),e20=EMA(c,20),e50=EMA(c,50),mh=macdHistogram(c),hist=mh.at(-1)||0,prev=mh.at(-2)||0,bull=0,bear=0;if(e20>e50)bull+=25;else bear+=25;if(c.at(-1)>e20)bull+=20;else bear+=20;if(hist>0)bull+=25;else bear+=25;if(hist>prev)bull+=10;else bear+=10;if(rsi>=52&&rsi<=70)bull+=20;else if(rsi>=30&&rsi<=48)bear+=20;else if(rsi>70)bull+=5;else if(rsi<30)bear+=5;let side=bull>=65&&bull-bear>=15?'LONG':bear>=65&&bear-bull>=15?'SHORT':'WAIT';let t=tickers[i+batch.indexOf(sym)]||{};return {symbol:sym,exchange,price:c.at(-1),change:Number(t.priceChangePercent??(Number(t.riseFallRate||0)*100)),rsi,ema20:e20,ema50:e50,macd:hist,score:Math.max(bull,bear),side,closes:c,highs:rows.map(x=>Number(x[2])),lows:rows.map(x=>Number(x[3]))}}));out.push(...res.filter(x=>x.status==='fulfilled'&&x.value&&x.value.side!=='WAIT').map(x=>x.value))}return out}
 function emaSeries(a,p){if(!a.length)return[];let k=2/(p+1),v=a[0],o=[v];for(let i=1;i<a.length;i++){v=a[i]*k+v*(1-k);o.push(v)}return o}
 function EMA(a,p){let x=emaSeries(a,p);return x[x.length-1]||0}
