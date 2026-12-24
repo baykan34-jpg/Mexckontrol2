@@ -22,7 +22,7 @@ html{scroll-behavior:smooth;scroll-padding-top:86px}body{padding-bottom:90px}
 #detail{padding:15px}#chart{height:300px}.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}
 @media(min-width:600px){.bottom-nav{left:50%;transform:translateX(-50%);max-width:720px;border:1px solid #263950;border-bottom:0;border-radius:16px 16px 0 0;width:100%}}
 </style></head><body>
-<header><div class="top"><div><div class="brand">XTRA <b>TRADE</b> PRO</div><div class="sub">MULTI-EXCHANGE INTELLIGENCE TERMINAL</div></div><span class="live">● CANLI VERİ</span></div></header>
+<header><div class="top"><div><div class="brand">XTRA <b>TRADE</b> PRO</div><div class="sub">MULTI-EXCHANGE INTELLIGENCE TERMINAL</div></div><span class="live" id="liveStatus">● CANLI VERİ</span></div></header>
 <main class="wrap">
 <div class="market"><div class="quote"><div class="qhead"><span>BINANCE · BTCUSDT</span><span>●</span></div><div class="price" id="btcBin">—</div><div class="change" id="btcBinCh">Piyasa verisi bekleniyor</div></div><div class="quote"><div class="qhead"><span>MEXC · BTC_USDT</span><span>●</span></div><div class="price" id="btcMexc">—</div><div class="change" id="btcMexcCh">Piyasa verisi bekleniyor</div></div></div>
 <div id="market" class="section"><h2>Piyasa özeti</h2><span class="hint" id="updated">Başlatılıyor…</span></div>
@@ -30,7 +30,7 @@ html{scroll-behavior:smooth;scroll-padding-top:86px}body{padding-bottom:90px}
 <div class="section"><h2>Coin keşif listesi</h2><span class="hint" id="marketCount">0 coin</span></div>
 <div class="grid2" style="margin-bottom:9px"><select id="marketExchange" class="trade-input"><option value="mexc" selected>MEXC Futures</option></select><input id="marketSearch" class="trade-input" placeholder="Coin ara (BTC, ETH, SOL...)"></div>
 <div id="marketList" class="list"><div class="empty">Borsa pariteleri yükleniyor…</div></div>
-<div id="signals-section" class="section"><h2>Sinyal merkezi</h2><span class="hint" id="listCaption">Borsa sinyalleri</span><div class="toolbar"><button onclick="scan()">↻ Tara</button></div></div>
+<div id="signals-section" class="section"><h2>Sinyal merkezi</h2><span class="hint" id="listCaption">Borsa sinyalleri</span><div class="toolbar"><button onclick="enableAlerts()">🔔 Bildirimleri aç</button><button onclick="scan()">↻ Tara</button></div></div><div class="hint" id="alertStatus" style="margin:0 2px 8px">Sinyal bildirimi için bildirim iznini aç.</div>
 <div class="tabs"><button class="tab active" data-mode="common">Ortak güçlü</button><button class="tab" data-mode="binanceLong">Binance LONG</button><button class="tab" data-mode="binanceShort">Binance SHORT</button><button class="tab" data-mode="mexcLong">MEXC LONG</button><button class="tab" data-mode="mexcShort">MEXC SHORT</button><button class="tab" data-mode="long">İlk 20 LONG</button><button class="tab" data-mode="short">İlk 20 SHORT</button><button class="tab" data-mode="overbought">Aşırı alım 20</button><button class="tab" data-mode="oversold">Aşırı satım 20</button><button class="tab" data-mode="gainers">Yükselen 20</button><button class="tab" data-mode="losers">Düşen 20</button></div>
 <div id="signals" class="list"><div class="empty">Piyasa taraması hazırlanıyor…</div></div>
 <div id="detail" class="detail"><div class="top"><b id="dTitle">Coin analizi</b><button onclick="closeDetail()">Kapat ✕</button></div><div class="sub" id="dSub"></div><canvas id="chart" width="700" height="260"></canvas><div class="grid2" style="margin:10px 0"><button onclick="prepareTrade('LONG')" style="background:#124438;border-color:#1a8b70;color:#7cf0ca;padding:13px">▲ LONG İŞLEM HAZIRLA</button><button onclick="prepareTrade('SHORT')" style="background:#421e2a;border-color:#8b3047;color:#ff8295;padding:13px">▼ SHORT İŞLEM HAZIRLA</button></div><div class="hint" style="margin-bottom:8px">Seçilen coin ve anlık referans fiyatı işlem ekranına aktarılır. Gerçek emir gönderimi bu sürümde etkin değildir.</div><div class="grid2" id="metrics"></div></div>
@@ -66,7 +66,7 @@ html{scroll-behavior:smooth;scroll-padding-top:86px}body{padding-bottom:90px}
 <div id="open-trades" class="section"><h2>Açık simülasyonlar</h2><span class="hint" id="openCount">0 pozisyon</span></div><div id="positions" class="list"><div class="empty">Henüz sanal işlem yok.</div></div>
 <div id="settings" class="footer">XTRA TRADE PRO · Veriler Binance & MEXC herkese açık piyasa API'lerinden alınır.<br>Bu ekran yatırım tavsiyesi değildir. Simülasyon modudur; gerçek emir göndermez.</div>
 </main><nav class="bottom-nav"><button class="active" onclick="navTo('market',this)"><b>⌂</b>Piyasa</button><button onclick="navTo('signals-section',this)"><b>≋</b>Sinyaller</button><button onclick="navTo('detail',this)"><b>▥</b>Grafikler</button><button onclick="navTo('portfolio-summary',this)"><b>▣</b>Sanal Portföy</button><button onclick="navTo('settings',this)"><b>⚙</b>Ayarlar</button></nav><script>
-const $=id=>document.getElementById(id);let mode='common',markets={binance:[],mexc:[]},data={binance:[],mexc:[]},marketInfo={binance:null,mexc:null},selected=null,klines=[],paper=JSON.parse(localStorage.getItem('xtraPaper')||'{"balance":1000,"positions":[]}');
+const $=id=>document.getElementById(id);let mode='common',alerted=JSON.parse(localStorage.getItem('xtraAlerted')||'{}'),markets={binance:[],mexc:[]},data={binance:[],mexc:[]},marketInfo={binance:null,mexc:null},selected=null,klines=[],paper=JSON.parse(localStorage.getItem('xtraPaper')||'{"balance":1000,"positions":[]}');
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:6});const pct=n=>(n>=0?'+':'')+n.toFixed(2)+'%';
 function syncDailyRisk(){const day=new Date().toISOString().slice(0,10);if(paper.dailyRiskDate!==day){paper.dailyRiskDate=day;paper.dailyLoss=0;save()}if(!Number.isFinite(Number(paper.dailyLoss)))paper.dailyLoss=0}
 
@@ -82,7 +82,7 @@ async function scan(){
   const br=results[0],mr=results[1];
   if(br.status==='fulfilled'&&Array.isArray(br.value)){
    const btc=br.value.find(x=>x.symbol==='BTCUSDT');marketInfo.binance=btc||null;
-   const universe=br.value.filter(x=>x.symbol&&x.symbol.endsWith('USDT')).sort((x,y)=>Number(y.quoteVolume||0)-Number(x.quoteVolume||0));markets.binance=universe;const a=universe.slice(0,60);
+   const universe=br.value.filter(x=>x.symbol&&x.symbol.endsWith('USDT')).sort((x,y)=>Number(y.quoteVolume||0)-Number(x.quoteVolume||0));markets.binance=universe;const a=universe.slice(0,100);
    data.binance=[];
    if(btc){$('btcBin').textContent=fmt(btc.lastPrice);$('btcBinCh').textContent=(Number(btc.priceChangePercent)>=0?'+':'')+Number(btc.priceChangePercent).toFixed(2)+'% · 24s';$('btcBinCh').className='change '+(Number(btc.priceChangePercent)<0?'down':'')}
    $('updated').textContent='Binance fiyatları geldi · Teknik analiz yapılıyor…';
@@ -91,20 +91,33 @@ async function scan(){
   }else{marketInfo.binance=null;data.binance=[];$('btcBin').textContent='—';$('btcBinCh').textContent='Binance verisi alınamadı'}
   if(mr.status==='fulfilled'&&mr.value&&Array.isArray(mr.value.data)){
    const arr=mr.value.data;const btc=arr.find(x=>x.symbol==='BTC_USDT');marketInfo.mexc=btc||null;
-   const universe=arr.filter(x=>x.symbol&&x.symbol.endsWith('_USDT')).sort((x,y)=>Number(y.amount24||y.volume24||0)-Number(x.amount24||x.volume24||0));markets.mexc=universe;const a=universe.slice(0,60);
+   const universe=arr.filter(x=>x.symbol&&x.symbol.endsWith('_USDT')).sort((x,y)=>Number(y.amount24||y.volume24||0)-Number(x.amount24||x.volume24||0));markets.mexc=universe;const a=universe.slice(0,100);
    data.mexc=[];
    if(btc){const p=Number(btc.lastPrice||btc.fairPrice||btc.indexPrice);if(p){$('btcMexc').textContent=fmt(p);const ch=Number(btc.riseFallRate||0)*100;$('btcMexcCh').textContent=(ch>=0?'+':'')+ch.toFixed(2)+'% · 24s';$('btcMexcCh').className='change '+(ch<0?'down':'')}}
    $('updated').textContent='MEXC fiyatları geldi · Teknik analiz yapılıyor…';
    render();
    data.mexc=await analyze('mexc',a.map(x=>x.symbol),a);
   }else{marketInfo.mexc=null;data.mexc=[];$('btcMexc').textContent='—';$('btcMexcCh').textContent='MEXC verisi alınamadı'}
-  $('nScan').textContent=String((br.status==='fulfilled'?60:0)+(mr.status==='fulfilled'?60:0));
+  $('nScan').textContent=String((br.status==='fulfilled'?Math.min(100,markets.binance.length):0)+(mr.status==='fulfilled'?Math.min(100,markets.mexc.length):0));
   render();
   $('updated').textContent=(br.status==='fulfilled'||mr.status==='fulfilled')?'Son güncelleme '+new Date().toLocaleTimeString('tr-TR'):'Borsa bağlantısı kurulamadı';
  }catch(e){$('updated').textContent='Veri hatası: '+(e.message||'bağlantı kurulamadı');console.error('XTRA scan error',e)}
  finally{if(btn)btn.disabled=false}
 }
-async function analyze(exchange,symbols,tickers){let out=[];for(let i=0;i<symbols.length;i+=8){let batch=symbols.slice(i,i+8);let res=await Promise.allSettled(batch.map(async sym=>{let url=exchange==='binance'?'https://fapi.binance.com/fapi/v1/klines?symbol='+sym+'&interval=15m&limit=100':'https://contract.mexc.com/api/v1/contract/kline/'+sym+'?interval=Min15&limit=100';let raw=await get(url);let rows=exchange==='binance'?raw:(raw.data?.time||[]).map((t,j)=>[t,raw.data.open[j],raw.data.high[j],raw.data.low[j],raw.data.close[j],raw.data.vol[j]]);let c=rows.map(x=>Number(x[4])).filter(Number.isFinite);if(c.length<55)return null;let rsi=RSI(c,14),e20=EMA(c,20),e50=EMA(c,50),mh=macdHistogram(c),hist=mh.at(-1)||0,prev=mh.at(-2)||0,bull=0,bear=0;if(e20>e50)bull+=25;else bear+=25;if(c.at(-1)>e20)bull+=20;else bear+=20;if(hist>0)bull+=25;else bear+=25;if(hist>prev)bull+=10;else bear+=10;if(rsi>=52&&rsi<=70)bull+=20;else if(rsi>=30&&rsi<=48)bear+=20;else if(rsi>70)bull+=5;else if(rsi<30)bear+=5;let side=bull>=65&&bull-bear>=15?'LONG':bear>=65&&bear-bull>=15?'SHORT':'WAIT';let t=tickers[i+batch.indexOf(sym)]||{};return {symbol:sym,exchange,price:c.at(-1),change:Number(t.priceChangePercent??(Number(t.riseFallRate||0)*100)),rsi,ema20:e20,ema50:e50,macd:hist,score:Math.max(bull,bear),side,closes:c,highs:rows.map(x=>Number(x[2])),lows:rows.map(x=>Number(x[3]))}}));out.push(...res.filter(x=>x.status==='fulfilled'&&x.value&&x.value.side!=='WAIT').map(x=>x.value))}return out}
+async function analyze(exchange,symbols,tickers){let out=[];for(let i=0;i<symbols.length;i+=8){let batch=symbols.slice(i,i+8);let res=await Promise.allSettled(batch.map(async sym=>{let url=exchange==='binance'?'https://fapi.binance.com/fapi/v1/klines?symbol='+sym+'&interval=15m&limit=100':'https://contract.mexc.com/api/v1/contract/kline/'+sym+'?interval=Min15&limit=100';let raw=await get(url);let rows=exchange==='binance'?raw:(raw.data?.time||[]).map((t,j)=>[t,raw.data.open[j],raw.data.high[j],raw.data.low[j],raw.data.close[j],raw.data.vol[j]]);let c=rows.map(x=>Number(x[4])).filter(Number.isFinite);if(c.length<55)return null;let rsi=RSI(c,14),e20=EMA(c,20),e50=EMA(c,50),mh=macdHistogram(c),hist=mh.at(-1)||0,prev=mh.at(-2)||0,bull=0,bear=0;if(e20>e50)bull+=25;else bear+=25;if(c.at(-1)>e20)bull+=20;else bear+=20;if(hist>0)bull+=25;else bear+=25;if(hist>prev)bull+=10;else bear+=10;if(rsi>=52&&rsi<=70)bull+=20;else if(rsi>=30&&rsi<=48)bear+=20;else if(rsi>70)bull+=5;else if(rsi<30)bear+=5;let side=bull>=70&&bull-bear>=20?'LONG':bear>=70&&bear-bull>=20?'SHORT':'WAIT';let t=tickers[i+batch.indexOf(sym)]||{};let ranges=rows.slice(-15).map(x=>Math.max(0,Number(x[2])-Number(x[3]))).filter(Number.isFinite),atr=ranges.length?ranges.reduce((a,b)=>a+b,0)/ranges.length:0,entry=c.at(-1),risk=Math.max(atr*1.5,entry*0.006),stop=side==='LONG'?entry-risk:entry+risk,target=side==='LONG'?entry+risk*2:entry-risk*2;return {symbol:sym,exchange,price:entry,entry,stop,target,risk,change:Number(t.priceChangePercent??(Number(t.riseFallRate||0)*100)),rsi,ema20:e20,ema50:e50,macd:hist,score:Math.max(bull,bear),side,closes:c,highs:rows.map(x=>Number(x[2])),lows:rows.map(x=>Number(x[3]))}}));out.push(...res.filter(x=>x.status==='fulfilled'&&x.value&&x.value.side!=='WAIT').map(x=>x.value))}return out}
+function enableAlerts(){
+ if(!('Notification' in window)){ $('alertStatus').textContent='Sistem bildirimi desteklenmiyor; uygulama açıkken ekranda ve titreşimle uyarı verilecek.';return}
+ Notification.requestPermission().then(p=>{$('alertStatus').textContent=p==='granted'?'Bildirimler açık. Yeni güçlü sinyalde haber vereceğim.':'Bildirim izni verilmedi. Uygulama içi uyarı kullanılacak.'})
+}
+function notifyFreshSignals(list){
+ const now=Date.now(),fresh=list.filter(x=>x.score>=75&&x.side!=='WAIT'&&now-Number(alerted[x.exchange+':'+x.symbol+':'+x.side]||0)>1800000).sort((a,b)=>b.score-a.score).slice(0,5);
+ if(!fresh.length)return;
+ const best=fresh[0],msg=fresh.map(x=>x.exchange.toUpperCase()+' '+x.symbol+' '+x.side+' | Giriş '+fmt(x.entry)+' | Stop '+fmt(x.stop)+' | Hedef '+fmt(x.target)+' | Güç '+Math.round(x.score)+'/100').join('\n');
+ fresh.forEach(x=>alerted[x.exchange+':'+x.symbol+':'+x.side]=now);localStorage.setItem('xtraAlerted',JSON.stringify(alerted));
+ $('alertStatus').textContent='Yeni güçlü sinyal: '+best.symbol+' '+best.side+' · Giriş '+fmt(best.entry)+' · Stop '+fmt(best.stop)+' · Hedef '+fmt(best.target);
+ if('Notification' in window&&Notification.permission==='granted'){try{new Notification('XTRA TRADE PRO · '+best.side,{body:msg,tag:'xtra-'+best.exchange+'-'+best.symbol})}catch(e){}}
+ if(navigator.vibrate)navigator.vibrate([250,100,250]);
+}
 function emaSeries(a,p){if(!a.length)return[];let k=2/(p+1),v=a[0],o=[v];for(let i=1;i<a.length;i++){v=a[i]*k+v*(1-k);o.push(v)}return o}
 function EMA(a,p){let x=emaSeries(a,p);return x[x.length-1]||0}
 function macdHistogram(a){let f=emaSeries(a,12),sl=emaSeries(a,26),line=a.map((_,i)=>f[i]-sl[i]),sig=emaSeries(line,9);return line.map((v,i)=>v-sig[i])}
@@ -132,7 +145,7 @@ function render(){
  $('signals').innerHTML=arr.length?arr.map(x=>{const exchange=x.exchange==='BOTH'?'BINANCE + MEXC':(x.exchange||'').toUpperCase(),extra=x.rsi!==undefined?'RSI '+Number(x.rsi).toFixed(1)+' · Güç '+Number(x.score||0).toFixed(0)+'/100':'24s '+pct(Number(x.change||0));return '<div class="rowitem" onclick="openCoin(\''+x.exchange+'\',\''+x.symbol+'\')"><div><div class="coin">'+x.symbol.replace('_','/')+'</div><div class="meta">'+exchange+' · '+extra+'</div></div><div class="right">'+(x.side?'<span class="signal '+(x.side==='LONG'?'long':'short')+'">'+x.side+'</span>':'')+'<div class="pct">'+fmt(x.price||x.lastPrice||x.fairPrice||0)+'</div></div></div>'}).join(''):'<div class="empty">Bu kategoride şu an eşleşen coin yok.</div>';
  if(marketInfo.binance){$('btcBin').textContent=fmt(marketInfo.binance.lastPrice);$('btcBinCh').textContent=Number(marketInfo.binance.priceChangePercent).toFixed(2)+'% · 24s'}
  if(marketInfo.mexc){$('btcMexc').textContent=fmt(marketInfo.mexc.lastPrice||marketInfo.mexc.fairPrice);$('btcMexcCh').textContent=(Number(marketInfo.mexc.riseFallRate||0)*100).toFixed(2)+'% · 24s'}
- renderPaper();populateCoins();
+ renderPaper();populateCoins();notifyFreshSignals([...data.binance,...data.mexc]);
 }
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));b.classList.add('active');mode=b.dataset.mode;render()});
 
@@ -140,6 +153,7 @@ async function openCoin(ex,s){
  let base=ex==='BOTH'?commonSignals().find(x=>x.symbol===s):[...(data[ex]||[])].find(x=>x.symbol===s);
  if(!base)base=[...data.binance,...data.mexc].find(x=>x.symbol===s);
  if(!base){alert('Bu coin için teknik mum verisi henüz taranmadı.');return}
+ selected=base;
  $('detail').classList.add('show');$('dTitle').textContent=s.replace('_','/');$('dSub').textContent=(ex==='BOTH'?'BINANCE + MEXC':ex.toUpperCase())+' · 15 dakika teknik analiz';draw(base.closes);
  const highs=(base.highs||[]).slice(-30),lows=(base.lows||[]).slice(-30),resistance=highs.length?Math.max(...highs):base.price,support=lows.length?Math.min(...lows):base.price,stop=base.side==='LONG'?support:resistance,target=base.side==='LONG'?resistance:support;
  $('metrics').innerHTML=[['Yön',base.side],['Sinyal gücü',Number(base.score).toFixed(0)+'/100'],['Giriş / anlık fiyat',fmt(base.price)],['RSI (14)',Number(base.rsi).toFixed(2)],['MACD histogram',Number(base.macd).toFixed(6)],['EMA 20',fmt(base.ema20)],['EMA 50',fmt(base.ema50)],['Destek · son 30 mum',fmt(support)],['Direnç · son 30 mum',fmt(resistance)],['Örnek stop',fmt(stop)],['Örnek hedef',fmt(target)]].map(x=>'<div class="metric"><small>'+x[0]+'</small><b>'+x[1]+'</b></div>').join('');
@@ -148,7 +162,7 @@ async function openCoin(ex,s){
 function navTo(id,btn){const el=$(id);if(el)el.scrollIntoView({behavior:'smooth',block:'start'});document.querySelectorAll('.bottom-nav button').forEach(x=>x.classList.remove('active'));if(btn)btn.classList.add('active')}
 function draw(c){let cv=$('chart'),ctx=cv.getContext('2d'),w=cv.width,h=cv.height;ctx.clearRect(0,0,w,h);ctx.strokeStyle='#22334a';for(let i=1;i<5;i++){ctx.beginPath();ctx.moveTo(0,h*i/5);ctx.lineTo(w,h*i/5);ctx.stroke()}let a=c.slice(-60),mn=Math.min(...a),mx=Math.max(...a),dx=w/(a.length-1);ctx.beginPath();a.forEach((v,i)=>{let x=i*dx,y=h-12-(v-mn)/(mx-mn||1)*(h-24);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.strokeStyle='#20d6a0';ctx.lineWidth=3;ctx.stroke()}
 function closeDetail(){$('detail').classList.remove('show')}
-function prepareTrade(side){if(!selected){alert('Önce bir coin seç.');return}const ex=selected.exchange==='BOTH'?'mexc':selected.exchange;const sym=selected.symbol;$('tradeExchange').value=ex;$('tradeSymbol').value=sym;$('tradeSide').value=side;const p=latestPrice(ex,sym)||selected.price;$('tradeEntry').value=p?String(p):'';const highs=(selected.highs||[]).slice(-30),lows=(selected.lows||[]).slice(-30);const support=lows.length?Math.min(...lows):p*0.99;const resistance=highs.length?Math.max(...highs):p*1.01;$('tradeStop').value=String(side==='LONG'?Math.min(support,p*0.99):Math.max(resistance,p*1.01));$('tradeTarget').value=String(side==='LONG'?Math.max(resistance,p*1.02):Math.min(support,p*0.98));updateTradePreview();$('trade-panel').scrollIntoView({behavior:'smooth',block:'start'})}
+function prepareTrade(side){if(!selected){alert('Önce bir coin seç.');return}const ex=selected.exchange==='BOTH'?'mexc':selected.exchange;const sym=selected.symbol;$('tradeExchange').value=ex;$('tradeSymbol').value=sym;$('tradeSide').value=side;const p=latestPrice(ex,sym)||selected.price;$('tradeEntry').value=p?String(p):'';const highs=(selected.highs||[]).slice(-30),lows=(selected.lows||[]).slice(-30);const risk=Number(selected.risk||p*0.01);$('tradeStop').value=String(side==='LONG'?p-risk:p+risk);$('tradeTarget').value=String(side==='LONG'?p+2*risk:p-2*risk);updateTradePreview();$('trade-panel').scrollIntoView({behavior:'smooth',block:'start'})}
 function save(){localStorage.setItem('xtraPaper',JSON.stringify(paper));renderPaper()}
 function latestPrice(exchange,symbol){let arr=data[exchange]||[];let x=arr.find(v=>v.symbol===symbol);if(x)return x.price;if(exchange==='binance'&&symbol==='BTCUSDT'&&marketInfo.binance)return Number(marketInfo.binance.lastPrice);if(exchange==='mexc'&&symbol==='BTC_USDT'&&marketInfo.mexc)return Number(marketInfo.mexc.lastPrice||marketInfo.mexc.fairPrice);return null}
 function updateTradePreview(){let lev=Number($('tradeLeverage').value||1),margin=Number($('tradeMargin').value||0);$('tradeNotional').textContent=fmt(lev*margin)+' USDT';let ex='mexc',sym=$('tradeSymbol').value.trim().toUpperCase();let p=latestPrice(ex,sym);$('tradeHint').textContent=p?'Anlık referans fiyatı: '+fmt(p)+' USDT · Emir sadece simülasyona kaydedilir.':'Teminat × kaldıraç. Coin verisi taramada bulunursa anlık fiyat gösterilir.'}
@@ -209,5 +223,5 @@ function resetPaper(){if(confirm('Sanal bakiye ve pozisyonlar sıfırlansın mı
 function closePaper(i){let p=paper.positions[i];if(!p)return;let m=markPnl(p);let suggested=m.price||p.entry;let val=prompt('Pozisyonu hangi fiyattan kapatalım? (USDT)',String(suggested));if(val===null)return;let exit=Number(val);if(!Number.isFinite(exit)||exit<=0){alert('Geçersiz kapatma fiyatı.');return}m={price:exit,pnl:p.qty*(exit-p.entry)*(p.side==='LONG'?1:-1)};syncDailyRisk();if(m.pnl<0)paper.dailyLoss=Number(paper.dailyLoss||0)+Math.abs(m.pnl);paper.balance+=p.margin+m.pnl;paper.positions.splice(i,1);save();alert('Pozisyon kapatıldı. Gerçek emir gönderilmedi. Gerçekleşen simülasyon K/Z: '+(m.pnl>=0?'+':'')+fmt(m.pnl)+' USDT')}
 $('tradeLeverage').addEventListener('change',updateTradePreview);$('tradeMargin').addEventListener('input',updateTradePreview);$('tradeExchange').addEventListener('change',updateTradePreview);$('tradeSymbol').addEventListener('input',updateTradePreview);$('marketExchange').addEventListener('change',renderMarkets);$('marketSearch').addEventListener('input',renderMarkets);
 
-scan();setInterval(scan,90000);
+if('Notification' in window&&Notification.permission==='granted')$('alertStatus').textContent='Sistem bildirimleri açık.';scan();setInterval(scan,60000);
 </script></body></html>
