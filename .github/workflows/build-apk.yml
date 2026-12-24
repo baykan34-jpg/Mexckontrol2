@@ -50,8 +50,8 @@ jobs:
           # the old MEXC KONTROL build without uninstalling the working version.
           gradle = root / "app/build.gradle"
           g = gradle.read_text(encoding="utf-8")
-          if re.search(r'applicationId\\s+["\\'][^"\\']+["\\']', g):
-              g = re.sub(r'applicationId\\s+["\\'][^"\\']+["\\']', 'applicationId "com.xtratrade.pro"', g, count=1)
+          if re.search(r'applicationId\s+["\'][^"\']+["\']', g):
+              g = re.sub(r'applicationId\s+["\'][^"\']+["\']', 'applicationId "com.xtratrade.pro"', g, count=1)
           else:
               raise SystemExit("Could not find applicationId in app/build.gradle")
           gradle.write_text(g, encoding="utf-8")
@@ -64,14 +64,14 @@ jobs:
               raise SystemExit("WebView Activity not found")
           src = target.read_text(encoding="utf-8")
           if "setAllowUniversalAccessFromFileURLs(true)" not in src:
-              m = re.search(r'(\\w+)\\.getSettings\\(\\)\\.setJavaScriptEnabled\\(true\\)\\s*;', src)
+              m = re.search(r'(\w+)\.getSettings\(\)\.setJavaScriptEnabled\(true\)\s*;', src)
               if m:
                   view = m.group(1)
                   inject = (
-                      f"\\n        {view}.getSettings().setDomStorageEnabled(true);"
-                      f"\\n        {view}.getSettings().setAllowFileAccess(true);"
-                      f"\\n        {view}.getSettings().setAllowContentAccess(true);"
-                      f"\\n        {view}.getSettings().setAllowUniversalAccessFromFileURLs(true);"
+                      f"\n        {view}.getSettings().setDomStorageEnabled(true);"
+                      f"\n        {view}.getSettings().setAllowFileAccess(true);"
+                      f"\n        {view}.getSettings().setAllowContentAccess(true);"
+                      f"\n        {view}.getSettings().setAllowUniversalAccessFromFileURLs(true);"
                   )
                   src = src[:m.end()] + inject + src[m.end():]
               else:
@@ -89,7 +89,7 @@ jobs:
           scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
           if not scripts:
               raise SystemExit("Dashboard JavaScript block missing")
-          Path("/tmp/xtra-dashboard.js").write_text("\\n".join(scripts), encoding="utf-8")
+          Path("/tmp/xtra-dashboard.js").write_text("\n".join(scripts), encoding="utf-8")
           PY
           node --check /tmp/xtra-dashboard.js
 
