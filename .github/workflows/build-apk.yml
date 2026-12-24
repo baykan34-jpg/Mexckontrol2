@@ -13,71 +13,66 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: Extract clean Android shell
-        run: |
-          unzip -o MEXC_KONTROL_V3_Kaynak.zip -d android-src
+        run: unzip -o MEXC_KONTROL_V3_Kaynak.zip -d android-src
 
-      - name: Install XTRA dashboard and configure Android WebView
+      - name: Install dashboard and configure Android
         run: |
           set -e
           cp xtra-pro/index.html android-src/app/src/main/assets/index.html
           python3 - <<'PY'
           from pathlib import Path
-          import re
           import xml.etree.ElementTree as ET
 
           root = Path("android-src")
           manifest = root / "app/src/main/AndroidManifest.xml"
           tree = ET.parse(manifest)
           app = tree.getroot()
-          android = "{http://schemas.android.com/apk/res/android}"
-
-          # Public exchange endpoints require Internet permission.
-          if not any(e.tag == "uses-permission" and e.get(android+"name") == "android.permission.INTERNET" for e in app):
+          a = "{http://schemas.android.com/apk/res/android}"
+          if not any(e.tag == "uses-permission" and e.get(a+"name") == "android.permission.INTERNET" for e in app):
               p = ET.Element("uses-permission")
-              p.set(android+"name", "android.permission.INTERNET")
+              p.set(a+"name", "android.permission.INTERNET")
               app.insert(0, p)
-
           application = app.find("application")
           if application is None:
-              raise SystemExit("AndroidManifest.xml has no application element")
-          application.set(android+"label", "XTRA TRADE PRO")
-          application.set(android+"usesCleartextTraffic", "false")
+              raise SystemExit("Manifest application tag missing")
+          application.set(a+"label", "XTRA TRADE PRO")
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
 
-          # Give the new app a distinct package id so it can be installed beside
-          # the old MEXC KONTROL build without uninstalling the working version.
           gradle = root / "app/build.gradle"
-          g = gradle.read_text(encoding="utf-8")
-          if re.search(r'applicationId\s+["\'][^"\']+["\']', g):
-              g = re.sub(r'applicationId\s+["\'][^"\']+["\']', 'applicationId "com.xtratrade.pro"', g, count=1)
-          else:
-              raise SystemExit("Could not find applicationId in app/build.gradle")
-          gradle.write_text(g, encoding="utf-8")
+          lines = gradle.read_text(encoding="utf-8").splitlines()
+          found = False
+          for i, line in enumerate(lines):
+              if line.strip().startswith("applicationId "):
+                  indent = line[:len(line)-len(line.lstrip())]
+                  lines[i] = indent + 'applicationId "com.xtratrade.pro"'
+                  found = True
+                  break
+          if not found:
+              raise SystemExit("applicationId line missing in app/build.gradle")
+          gradle.write_text("\n".join(lines)+"\n", encoding="utf-8")
 
-          # Enable WebView storage and cross-origin requests from the local
-          # bundled dashboard. This is needed for public Binance/MEXC APIs.
           java_files = list((root / "app/src/main/java").rglob("*.java"))
           target = next((p for p in java_files if "WebView" in p.read_text(encoding="utf-8")), None)
           if target is None:
               raise SystemExit("WebView Activity not found")
           src = target.read_text(encoding="utf-8")
           if "setAllowUniversalAccessFromFileURLs(true)" not in src:
-              m = re.search(r'(\w+)\.getSettings\(\)\.setJavaScriptEnabled\(true\)\s*;', src)
-              if m:
-                  view = m.group(1)
-                  inject = (
-                      f"\n        {view}.getSettings().setDomStorageEnabled(true);"
-                      f"\n        {view}.getSettings().setAllowFileAccess(true);"
-                      f"\n        {view}.getSettings().setAllowContentAccess(true);"
-                      f"\n        {view}.getSettings().setAllowUniversalAccessFromFileURLs(true);"
-                  )
-                  src = src[:m.end()] + inject + src[m.end():]
-              else:
-                  raise SystemExit("Could not safely locate JavaScript-enabled WebView settings")
-              target.write_text(src, encoding="utf-8")
-          print("Manifest, unique package ID and WebView settings configured.")
+              lines = src.splitlines()
+              index = next((i for i, line in enumerate(lines) if ".getSettings().setJavaScriptEnabled(true)" in line), None)
+              if index is None:
+                  raise SystemExit("JavaScript-enabled WebView settings not found")
+              view = lines[index].split(".getSettings()", 1)[0].strip()
+              indent = lines[index][:len(lines[index])-len(lines[index].lstrip())]
+              additions = [
+                  indent + view + ".getSettings().setDomStorageEnabled(true);",
+                  indent + view + ".getSettings().setAllowFileAccess(true);",
+                  indent + view + ".getSettings().setAllowContentAccess(true);",
+                  indent + view + ".getSettings().setAllowUniversalAccessFromFileURLs(true);"
+              ]
+              lines[index+1:index+1] = additions
+              target.write_text("\n".join(lines)+"\n", encoding="utf-8")
+          print("Android manifest, separate package ID and WebView network access configured.")
           PY
 
       - name: Validate dashboard JavaScript syntax
@@ -88,7 +83,7 @@ jobs:
           html = Path("android-src/app/src/main/assets/index.html").read_text(encoding="utf-8")
           scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
           if not scripts:
-              raise SystemExit("Dashboard JavaScript block missing")
+              raise SystemExit("Dashboard script missing")
           Path("/tmp/xtra-dashboard.js").write_text("\n".join(scripts), encoding="utf-8")
           PY
           node --check /tmp/xtra-dashboard.js
@@ -97,17 +92,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
       - name: Build debug APK
         working-directory: android-src
         run: gradle :app:assembleDebug --stacktrace
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: XTRA-TRADE-PRO-CLEAN-APK
           path: android-src/app/build/outputs/apk/debug/app-debug.apk
