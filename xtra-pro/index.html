@@ -170,7 +170,38 @@ function chooseMarket(ex,symbol){
  let x=(markets[ex]||[]).find(v=>v.symbol===symbol),p=Number(x?.lastPrice||x?.fairPrice||0);
  $('tradeEntry').value=p?String(p):'';updateTradePreview();
 }
-function openManualTrade(){let ex=$('tradeExchange').value,sym=$('tradeSymbol').value.trim().toUpperCase(),side=$('tradeSide').value,entry=Number($('tradeEntry').value),margin=Number($('tradeMargin').value),lev=Number($('tradeLeverage').value),stop=Number($('tradeStop').value)||null,target=Number($('tradeTarget').value)||null;if(!sym||!Number.isFinite(entry)||entry<=0||!Number.isFinite(margin)||margin<=0||!Number.isFinite(lev)||lev<1||lev>10){alert('Coin, geçerli giriş fiyatı, teminat ve en fazla 10x kaldıraç gir.');return}if(margin>30){alert('Güvenlik sınırı: işlem başına teminat en fazla 30 USDT.');return}if(!stop){alert('Güvenlik kuralı: stop-loss zorunludur.');return}if(paper.positions.some(p=>p.exchange==='mexc'&&p.symbol===sym)){alert('Bu MEXC paritesinde zaten açık sanal pozisyon var.');return}const maxRisk=margin*0.14,lossAtStop=Math.abs(entry-stop)*(margin*lev/entry);if(lossAtStop>maxRisk){alert('Stop seviyesindeki tahmini zarar '+fmt(lossAtStop)+' USDT. Teminatın %14 zarar limiti '+fmt(maxRisk)+' USDT.');return}if(stop&&((side==='LONG'&&stop>=entry)||(side==='SHORT'&&stop<=entry))){alert('Stop fiyatı işlem yönüne uygun değil.');return}if(margin>paper.balance){alert('Yetersiz sanal bakiye. Kullanılabilir: '+fmt(paper.balance)+' USDT');return}if(stop&&((side==='LONG'&&stop>=entry)||(side==='SHORT'&&stop<=entry))){alert('Stop fiyatı işlem yönüne uygun değil.');return}if(target&&((side==='LONG'&&target<=entry)||(side==='SHORT'&&target>=entry))){alert('Hedef fiyatı işlem yönüne uygun değil.');return}syncDailyRisk();if(Number(paper.dailyLoss||0)>=10){alert('Günlük 10 USDT sanal zarar limiti doldu. Yeni sanal işlem bugün durduruldu.');return}if(Number(paper.dailyLoss||0)+lossAtStop>10){alert('Bu işlem günlük 10 USDT zarar limitini aşabilir.');return}let notional=margin*lev,qty=notional/entry;const confirmText='MEXC SANAL EMİR ÖZETİ\n'+sym+' · '+side+'\nGiriş: '+fmt(entry)+' USDT\nTeminat: '+fmt(margin)+' USDT · Kaldıraç: '+lev+'x\nNominal: '+fmt(notional)+' USDT\nStop: '+fmt(stop)+'\nHedef: '+(target?fmt(target):'Belirtilmedi')+'\nStop seviyesinde tahmini zarar: '+fmt(lossAtStop)+' USDT (teminatın %14'+'')\n\nBu yalnızca simülasyondur. Onaylıyor musun?';if(!confirm(confirmText))return;paper.balance-=margin;paper.positions.push({symbol:sym,exchange:ex,side,entry,margin,leverage:lev,notional,qty,stop,target,opened:new Date().toISOString()});save();$('tradeSymbol').value='';$('tradeEntry').value='';$('tradeStop').value='';$('tradeTarget').value='';alert('Onaylandı: MEXC sanal '+side+' pozisyon açıldı. Borsaya emir gönderilmedi.')}
+function openManualTrade(){
+ const ex=$('tradeExchange').value;
+ const sym=$('tradeSymbol').value.trim().toUpperCase();
+ const side=$('tradeSide').value;
+ const entry=Number($('tradeEntry').value);
+ const margin=Number($('tradeMargin').value);
+ const lev=Number($('tradeLeverage').value);
+ const stop=Number($('tradeStop').value);
+ const target=Number($('tradeTarget').value)||null;
+ if(!sym||!Number.isFinite(entry)||entry<=0||!Number.isFinite(margin)||margin<=0||!Number.isFinite(lev)||lev<1||lev>10){alert('Coin, geçerli giriş fiyatı, teminat ve en fazla 10x kaldıraç gir.');return}
+ if(margin>30){alert('Güvenlik sınırı: işlem başına teminat en fazla 30 USDT.');return}
+ if(!Number.isFinite(stop)||stop<=0){alert('Güvenlik kuralı: stop-loss zorunludur.');return}
+ if(paper.positions.some(p=>p.exchange===ex&&p.symbol===sym)){alert('Bu paritede zaten açık sanal pozisyon var.');return}
+ if((side==='LONG'&&stop>=entry)||(side==='SHORT'&&stop<=entry)){alert('Stop fiyatı işlem yönüne uygun değil.');return}
+ if(target&&((side==='LONG'&&target<=entry)||(side==='SHORT'&&target>=entry))){alert('Hedef fiyatı işlem yönüne uygun değil.');return}
+ const maxRisk=margin*0.14;
+ const lossAtStop=Math.abs(entry-stop)*(margin*lev/entry);
+ if(lossAtStop>maxRisk){alert('Stop seviyesindeki tahmini zarar '+fmt(lossAtStop)+' USDT. Teminatın %14 zarar limiti '+fmt(maxRisk)+' USDT.');return}
+ if(margin>paper.balance){alert('Yetersiz sanal bakiye. Kullanılabilir: '+fmt(paper.balance)+' USDT');return}
+ syncDailyRisk();
+ if(Number(paper.dailyLoss||0)>=10){alert('Günlük 10 USDT sanal zarar limiti doldu. Yeni sanal işlem bugün durduruldu.');return}
+ if(Number(paper.dailyLoss||0)+lossAtStop>10){alert('Bu işlem günlük 10 USDT zarar limitini aşabilir.');return}
+ const notional=margin*lev;
+ const qty=notional/entry;
+ const confirmText='SANAL EMİR ÖZETİ\\n'+sym+' · '+side+'\\nGiriş: '+fmt(entry)+' USDT\\nTeminat: '+fmt(margin)+' USDT · Kaldıraç: '+lev+'x\\nNominal: '+fmt(notional)+' USDT\\nStop: '+fmt(stop)+'\\nHedef: '+(target?fmt(target):'Belirtilmedi')+'\\nStop seviyesinde tahmini zarar: '+fmt(lossAtStop)+' USDT\\n\\nBu yalnızca simülasyondur. Onaylıyor musun?';
+ if(!confirm(confirmText))return;
+ paper.balance-=margin;
+ paper.positions.push({symbol:sym,exchange:ex,side,entry,margin,leverage:lev,notional,qty,stop,target,opened:new Date().toISOString()});
+ save();
+ $('tradeSymbol').value='';$('tradeEntry').value='';$('tradeStop').value='';$('tradeTarget').value='';
+ alert('Onaylandı: '+ex.toUpperCase()+' sanal '+side+' pozisyon açıldı. Borsaya emir gönderilmedi.');
+}
 function markPnl(p){let price=latestPrice(p.exchange,p.symbol);if(!price)return {price:null,pnl:0};let direction=p.side==='LONG'?1:-1;return {price,pnl:p.qty*(price-p.entry)*direction}}
 function renderPaper(){$('balance').textContent=fmt(paper.balance)+' USDT';$('openCount').textContent=paper.positions.length+' açık pozisyon';$('positions').innerHTML=paper.positions.length?paper.positions.map((p,i)=>{let m=markPnl(p),pnl=m.pnl;return '<div class="rowitem"><div><div class="coin">'+p.symbol+' <span class="exchange">'+p.exchange.toUpperCase()+'</span></div><div class="meta">'+p.side+' · '+p.leverage+'x · Giriş '+fmt(p.entry)+' · Teminat '+fmt(p.margin)+' USDT</div><div class="meta">Nominal '+fmt(p.notional)+' USDT · '+(m.price?'Anlık '+fmt(m.price):'Fiyat bekleniyor')+'</div><div class="meta">Stop '+(p.stop?fmt(p.stop):'—')+' · Hedef '+(p.target?fmt(p.target):'—')+'</div><div class="meta" style="color:'+(pnl>=0?'var(--green)':'var(--red)')+'">Açık K/Z: '+(pnl>=0?'+':'')+fmt(pnl)+' USDT</div></div><button onclick="closePaper('+i+')">Pozisyonu kapat</button></div>'}).join(''):'<div class="empty">Henüz sanal işlem yok.</div>';updateTradePreview()}
 function resetPaper(){if(confirm('Sanal bakiye ve pozisyonlar sıfırlansın mı?')){paper={balance:1000,positions:[]};save()}}
