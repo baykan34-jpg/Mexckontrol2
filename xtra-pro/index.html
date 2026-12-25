@@ -121,5 +121,36 @@ function resetPaper(){if(confirm('Sanal bakiye ve pozisyonlar sıfırlansın mı
 function closePaper(i){let p=paper.positions[i];if(!p)return;let m=markPnl(p);let suggested=m.price||p.entry;let val=prompt('Pozisyonu hangi fiyattan kapatalım? (USDT)',String(suggested));if(val===null)return;let exit=Number(val);if(!Number.isFinite(exit)||exit<=0){alert('Geçersiz kapatma fiyatı.');return}m={price:exit,pnl:p.qty*(exit-p.entry)*(p.side==='LONG'?1:-1)};paper.balance+=p.margin+m.pnl;paper.positions.splice(i,1);save();alert('Pozisyon kapatıldı. Gerçek emir gönderilmedi. Gerçekleşen simülasyon K/Z: '+(m.pnl>=0?'+':'')+fmt(m.pnl)+' USDT')}
 $('tradeLeverage').addEventListener('change',updateTradePreview);$('tradeMargin').addEventListener('input',updateTradePreview);$('tradeExchange').addEventListener('change',updateTradePreview);$('tradeSymbol').addEventListener('input',updateTradePreview);
 
+
+async function connectBridge(){
+ const token=$('bridgeToken').value.trim();
+ const status=$('bridgeStatus');
+ const btn=document.querySelector('button[onclick="connectBridge()"]');
+ if(!token){status.textContent='Termux yerel tokenini gir.';return;}
+ if(btn)btn.disabled=true;
+ status.textContent='Termux sunucusuna baglaniliyor...';
+ try{
+  const base='http://127.0.0.1:8765';
+  const h=await fetch(base+'/health');
+  if(!h.ok)throw Error('Termux sunucusu yanit vermedi: '+h.status);
+  async function read(path){
+   const r=await fetch(base+path,{headers:{Authorization:'Bearer '+token}});
+   const j=await r.json();
+   if(!r.ok||!j.ok)throw Error(j.error||('HTTP '+r.status));
+   return j.data;
+  }
+  const [a,p]=await Promise.all([read('/account'),read('/positions')]);
+  const assets=Array.isArray(a)?a:(Array.isArray(a?.data)?a.data:[]);
+  const positions=Array.isArray(p)?p:(Array.isArray(p?.data)?p.data:[]);
+  $('bridgeAssets').textContent=assets.length+' varlik kaydi';
+  $('bridgePositions').textContent=positions.length+' acik pozisyon';
+  $('bridgeDetail').textContent='MEXC salt okunur baglantisi kuruldu. Gercek emir: KAPALI.';
+  status.textContent='Baglanti basarili';
+ }catch(e){
+  status.textContent='Baglanti hatasi: '+e.message;
+  $('bridgeDetail').textContent='Tokeni ve Termux sunucusunun calistigini kontrol et.';
+ }finally{if(btn)btn.disabled=false;}
+}
+
 scan();setInterval(scan,90000);
 </script></body></html>
