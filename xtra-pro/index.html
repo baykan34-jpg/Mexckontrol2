@@ -131,7 +131,7 @@ async function connectBridge(){
  status.textContent='Termux sunucusuna baglaniliyor...';
  try{
   const base='http://127.0.0.1:8765';
-  const h=await fetch(base+'/health');
+  const h=await fetch(base+'/health',{headers:{Authorization:'Bearer '+token}});
   if(!h.ok)throw Error('Termux sunucusu yanit vermedi: '+h.status);
   async function read(path){
    const r=await fetch(base+path,{headers:{Authorization:'Bearer '+token}});
