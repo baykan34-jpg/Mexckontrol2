@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Extract Android source
+        run: unzip -o MEXC_KONTROL_V3_Kaynak.zip
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
