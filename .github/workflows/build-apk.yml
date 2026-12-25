@@ -19,7 +19,7 @@ jobs:
         run: |
           mkdir -p app/src/main/assets
           cp xtra-pro/index.html app/src/main/assets/index.html
-      - name: Enable Android WebView network access for exchange APIs
+      - name: Enable Android WebView network access for exchange APIs and local bridge
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -30,15 +30,20 @@ jobs:
           tree = ET.parse(manifest)
           root = tree.getroot()
           ns = "{http://schemas.android.com/apk/res/android}"
-          has_internet = any(
-              el.tag == "uses-permission" and el.get(ns + "name") == "android.permission.INTERNET"
-              for el in root
-          )
-          if not has_internet:
+
+          if not any(el.tag == "uses-permission" and el.get(ns + "name") == "android.permission.INTERNET" for el in root):
               perm = ET.Element("uses-permission")
               perm.set(ns + "name", "android.permission.INTERNET")
               root.insert(0, perm)
-              tree.write(manifest, encoding="utf-8", xml_declaration=True)
+
+          # The app talks to its Termux bridge over HTTP on 127.0.0.1.
+          # Android 9+ blocks cleartext traffic by default unless explicitly allowed.
+          # The dashboard itself is packaged locally and uses HTTPS for public market APIs.
+          app = root.find("application")
+          if app is None:
+              raise SystemExit("Android manifest has no application element")
+          app.set(ns + "usesCleartextTraffic", "true")
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
 
           java_files = list(Path("app/src/main/java").rglob("*.java"))
           target = next((p for p in java_files if "WebView" in p.read_text(encoding="utf-8")), None)
@@ -62,7 +67,7 @@ jobs:
               )
               src = src[:m.end()] + block + src[m.end():]
               target.write_text(src, encoding="utf-8")
-          print("Internet permission and WebView exchange API access configured.")
+          print("Internet and local Termux HTTP access configured for WebView.")
           PY
       - uses: actions/setup-java@v4
         with:
