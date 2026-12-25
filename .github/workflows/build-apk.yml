@@ -16,6 +16,9 @@ jobs:
       - name: Extract clean Android shell
         run: unzip -o MEXC_KONTROL_V3_Kaynak.zip -d android-src
 
+      - name: Inspect Android activity source
+        run: cat android-src/app/src/main/java/com/mexc/kontrol/MainActivity.java
+
       - name: Install dashboard and configure Android
         run: |
           set -e
