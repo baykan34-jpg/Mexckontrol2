@@ -54,7 +54,7 @@ header{padding:17px 18px 14px;background:#080e18f2}
 <script>
 const $=id=>document.getElementById(id);let mode='common',data={binance:[],mexc:[]},marketInfo={binance:null,mexc:null},selected=null,klines=[],paper=JSON.parse(localStorage.getItem('xtraPaper')||'{"balance":1000,"positions":[]}');
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:6});const pct=n=>(n>=0?'+':'')+n.toFixed(2)+'%';
-async async function get(url){let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
+async function get(url){let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
 async function scan(){
  $('updated').textContent='Borsalardan fiyat verisi alınıyor…';
  const btn=document.querySelector('.toolbar button');if(btn)btn.disabled=true;
