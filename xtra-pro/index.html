@@ -61,6 +61,7 @@ body{background:#080f1a;padding-bottom:88px;padding-top:env(safe-area-inset-top)
  <a href="https://railway.com/project/b29fbc99-cdc4-4d6c-9f81-f4c092c76956/service/a30973ad-ebf8-4323-a2a5-49fdffd6dd05?environmentId=c0c126d4-6079-4a11-a2fe-635524a1c4ec" target="_blank" rel="noopener" style="color:#6ff0c5">RAILWAY SERVİSİNİ AÇ ↗</a>
 </div>
 <div class="section" id="portfolio"><h2>Portföy</h2><span class="hint">GERÇEK EMİR: KAPALI</span></div>
+<div class="section"><h2>Gerçek MEXC pozisyonları</h2><button onclick="loadMexcPositions()">Yenile</button></div><div id="mexcPositions" class="list"><div class="empty">Bulut anahtarı kaydedildiğinde MEXC pozisyonları burada görüntülenir.</div></div>
 <div class="sim"><div><div class="hint">Sanal bakiye</div><b id="balance" style="font-size:21px">1,000.00 USDT</b></div><button onclick="resetPaper()">Sıfırla</button></div>
 <div class="section"><h2>Açık simülasyonlar</h2><span class="hint" id="openCount">0 pozisyon</span></div><div id="positions" class="list"><div class="empty">Henüz sanal işlem yok.</div></div>
 <div class="footer">XTRA TRADE PRO · Veriler Binance & MEXC herkese açık piyasa API'lerinden alınır.<br>Bu ekran yatırım tavsiyesi değildir. Simülasyon modudur; gerçek emir göndermez.</div>
@@ -152,6 +153,16 @@ async function submitCloudPreflight(){
 function getAppToken(){return localStorage.getItem('xtraAppToken')||''}
 function saveAppToken(){const v=$('appToken').value.trim();if(v.length<32){alert('Geçerli bulut erişim anahtarını gir.');return}localStorage.setItem('xtraAppToken',v);$('appTokenState').textContent='Anahtar bu cihazda kaydedildi.';loadMexcAccountStatus()}
 $('appToken').value=getAppToken();
+async function loadMexcPositions(){
+ const box=$('mexcPositions'); if(!box)return;
+ if(!getAppToken()){box.innerHTML='<div class="empty">Önce bulut erişim anahtarını kaydet.</div>';return}
+ box.innerHTML='<div class="empty">MEXC açık pozisyonları okunuyor…</div>';
+ try{
+  const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/mexc/positions',{cache:'no-store',headers:{'X-XTRA-Token':getAppToken()}});
+  const j=await r.json(); if(!r.ok||!j.ok)throw Error(j.error||'Pozisyonlar okunamadı');
+  box.innerHTML=j.positions.length?j.positions.map(p=>'<div class="rowitem"><div><div class="coin">'+p.symbol+' <span class="exchange">'+p.side+'</span></div><div class="meta">Miktar: '+(p.quantity??'—')+' · Kaldıraç: '+(p.leverage??'—')+'x · Teminat: '+(p.margin??'—')+' USDT</div><div class="meta">Giriş: '+(p.entry_price??'—')+' · Likidasyon: '+(p.liquidation_price??'—')+'</div><div class="meta">Stop-loss: '+(p.stop_loss??'Bulunamadı')+' · Take-profit: '+(p.take_profit??'Bulunamadı')+'</div><div class="meta">TP/SL emirleri: '+p.active_tpsl_orders+' · '+(p.tpsl_verified?'Seviyeler okundu':'TP/SL doğrulaması eksik')+'</div><div class="meta">Açık K/Z: '+(p.unrealized_pnl??'—')+' USDT</div></div></div>').join(''):'<div class="empty">MEXC hesabında açık pozisyon bulunamadı.</div>';
+ }catch(e){box.innerHTML='<div class="empty">MEXC pozisyonları okunamadı: '+e.message+'</div>'}
+}
 async function loadMexcAccountStatus(){
  const el=$('cloudTradeStatus'),engine=$('cloudTradeEngine');
  if(!el||!engine)return;
@@ -167,7 +178,7 @@ async function loadMexcAccountStatus(){
   }
  }catch(e){engine.textContent='Bağlantı kontrol edilemedi';el.textContent='MEXC bağlantı kontrolü başarısız: '+e.message;}
 }
-loadMexcAccountStatus();setInterval(loadMexcAccountStatus,60000);
+loadMexcAccountStatus();loadMexcPositions();setInterval(loadMexcAccountStatus,60000);setInterval(loadMexcPositions,60000);
 async function loadCloudScanner(){
  try{
   const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/signals',{cache:'no-store'});
