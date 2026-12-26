@@ -18,6 +18,16 @@ class TradeSafetyTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_only_active_nonzero_positions_count_toward_limit(self):
+        rows=[
+            {"symbol":"BTC_USDT","state":1,"holdVol":2},
+            {"symbol":"ETH_USDT","state":3,"holdVol":4},
+            {"symbol":"XRP_USDT","state":1,"holdVol":0},
+        ]
+        active=worker.active_open_positions(rows)
+        self.assertEqual(len(active),1)
+        self.assertEqual(active[0]["symbol"],"BTC_USDT")
+
     def test_live_switch_fails_closed(self):
         self.assertFalse(worker.get_live_order_switch())
 
