@@ -100,6 +100,35 @@ class TradeSafetyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"LONG_TPSL_DIRECTION_INVALID"):
             worker.build_position_tpsl_payload(p,105,110)
 
+    def test_position_tpsl_requires_active_full_position_order(self):
+        position={"positionId":77,"symbol":"BTC_USDT","positionType":2,"holdVol":8}
+        good={"id":9,"positionId":77,"symbol":"BTC_USDT","positionType":2,
+              "state":1,"volType":2,"errorCode":0,"isFinished":0,
+              "stopLossPrice":51000,"takeProfitPrice":46000,"vol":8,"realityVol":8}
+        result=worker.assess_position_tpsl(position,[good])
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["status"],"FULLY_PROTECTED")
+
+    def test_position_tpsl_rejects_partial_volume_and_partial_order(self):
+        position={"positionId":78,"symbol":"ETH_USDT","positionType":1,"holdVol":10}
+        partial={"id":10,"positionId":78,"symbol":"ETH_USDT","positionType":1,
+                 "state":1,"volType":1,"errorCode":0,"isFinished":0,
+                 "stopLossPrice":1500,"takeProfitPrice":1700,"vol":5,"realityVol":5}
+        result=worker.assess_position_tpsl(position,[partial])
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["status"],"TP_SL_MISSING_OR_PARTIAL")
+
+    def test_position_tpsl_rejects_split_orders_and_other_position_ids(self):
+        position={"positionId":79,"symbol":"ETH_USDT","positionType":1,"holdVol":10}
+        sl_only={"id":11,"positionId":79,"symbol":"ETH_USDT","positionType":1,
+                 "state":1,"volType":2,"errorCode":0,"isFinished":0,
+                 "stopLossPrice":1500,"takeProfitPrice":0,"vol":10,"realityVol":10}
+        tp_only={"id":12,"positionId":80,"symbol":"ETH_USDT","positionType":1,
+                 "state":1,"volType":2,"errorCode":0,"isFinished":0,
+                 "stopLossPrice":0,"takeProfitPrice":1700,"vol":10,"realityVol":10}
+        result=worker.assess_position_tpsl(position,[sl_only,tp_only])
+        self.assertFalse(result["verified"])
+
     def test_uncertain_submission_disables_live_trading(self):
         intent, _ = worker.create_trade_intent("BTC_USDT", "LONG", "test-uncertain-order-01", 90, 110)
         worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
