@@ -67,7 +67,7 @@ def scan_mexc():
         sym=t["symbol"]
         try:
             q=urllib.parse.urlencode({"interval":"Min15"})
-            k=get_json("https://contract.mexc.com/api/v1/contract/kline/"+urllib.parse.quote(sym,safe="_")+"?"+q)
+            k=get_json("https://api.mexc.com/api/v1/contract/kline/"+urllib.parse.quote(sym,safe="_")+"?"+q)
             d=k.get("data") or {}; closes=[float(x) for x in d.get("close",[])]
             price=float(t.get("lastPrice") or 0); change=float(t.get("riseFallRate") or 0)*100
             sig=signal_from_closes(sym,closes,price,change,float(t.get("amount24") or 0))
@@ -148,7 +148,7 @@ def mexc_private_post(path, payload):
 def mexc_contract_sizing(symbol, margin_usdt=25, leverage=10):
     """Read-only contract validation and conservative market-order volume estimate."""
     from decimal import Decimal, ROUND_DOWN
-    meta=get_json("https://contract.mexc.com/api/v1/contract/detail/country?"+urlencode({"symbol":symbol}))
+    meta=get_json("https://api.mexc.com/api/v1/contract/detail/country?"+urlencode({"symbol":symbol}))
     if not meta.get("success"): raise RuntimeError("MEXC_CONTRACT_METADATA_FAILED")
     item=meta.get("data")
     if isinstance(item,list): item=next((x for x in item if x.get("symbol")==symbol),None)
@@ -164,7 +164,7 @@ def mexc_contract_sizing(symbol, margin_usdt=25, leverage=10):
     min_vol=Decimal(str(item.get("minVol") or "0"))
     max_vol=Decimal(str(item.get("maxVol") or "0"))
     if min(contract_size,vol_unit,min_vol,max_vol)<=0: raise RuntimeError("INVALID_CONTRACT_PRECISION")
-    tick=get_json("https://contract.mexc.com/api/v1/contract/ticker?"+urlencode({"symbol":symbol}))
+    tick=get_json("https://api.mexc.com/api/v1/contract/ticker?"+urlencode({"symbol":symbol}))
     td=tick.get("data")
     if isinstance(td,list): td=next((x for x in td if x.get("symbol")==symbol),None)
     if not isinstance(td,dict): raise RuntimeError("MEXC_TICKER_UNAVAILABLE")
