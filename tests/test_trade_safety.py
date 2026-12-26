@@ -118,6 +118,15 @@ class TradeSafetyTests(unittest.TestCase):
         self.assertFalse(result["verified"])
         self.assertEqual(result["status"],"TP_SL_MISSING_OR_PARTIAL")
 
+    def test_position_tpsl_rejects_missing_actual_volume(self):
+        position={"positionId":81,"symbol":"SOL_USDT","positionType":1,"holdVol":4}
+        incomplete={"id":13,"positionId":81,"symbol":"SOL_USDT","positionType":1,
+                    "state":1,"volType":2,"errorCode":0,"isFinished":0,
+                    "stopLossPrice":90,"takeProfitPrice":110,"vol":4}
+        result=worker.assess_position_tpsl(position,[incomplete])
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["status"],"TP_SL_MISSING_OR_PARTIAL")
+
     def test_position_tpsl_rejects_split_orders_and_other_position_ids(self):
         position={"positionId":79,"symbol":"ETH_USDT","positionType":1,"holdVol":10}
         sl_only={"id":11,"positionId":79,"symbol":"ETH_USDT","positionType":1,
