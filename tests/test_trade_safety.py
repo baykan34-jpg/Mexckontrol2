@@ -2,6 +2,7 @@ import importlib.util
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location("xtra_worker", os.path.join(os.path.dirname(__file__), "..", "railway", "worker.py"))
 worker = importlib.util.module_from_spec(SPEC)
@@ -32,11 +33,11 @@ class TradeSafetyTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             with self.assertRaisesRegex(RuntimeError, "MEXC_POSITION_MODE_NOT_CONFIGURED"):
                 worker.configured_position_mode()
-        with unittest.mock.patch.dict(os.environ, {"MEXC_POSITION_MODE":"1"}):
+        with mock.patch.dict(os.environ, {"MEXC_POSITION_MODE":"1"}):
             self.assertEqual(worker.configured_position_mode(), 1)
-        with unittest.mock.patch.dict(os.environ, {"MEXC_POSITION_MODE":"2"}):
+        with mock.patch.dict(os.environ, {"MEXC_POSITION_MODE":"2"}):
             self.assertEqual(worker.configured_position_mode(), 2)
-        with unittest.mock.patch.dict(os.environ, {"MEXC_POSITION_MODE":"3"}):
+        with mock.patch.dict(os.environ, {"MEXC_POSITION_MODE":"3"}):
             with self.assertRaisesRegex(RuntimeError, "MEXC_POSITION_MODE_NOT_CONFIGURED"):
                 worker.configured_position_mode()
 
@@ -108,6 +109,7 @@ class TradeSafetyTests(unittest.TestCase):
         original_post = worker.mexc_private_post
         original_lookup = worker.mexc_order_by_external_oid
         try:
+            os.environ["MEXC_POSITION_MODE"]="1"
             worker.mexc_contract_sizing = lambda *a, **k: {"volume": "1"}
             worker.mexc_private_post = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("network timeout"))
             worker.mexc_order_by_external_oid = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("lookup unavailable"))
