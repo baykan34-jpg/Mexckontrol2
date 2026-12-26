@@ -1,0 +1,23 @@
+name: Railway worker safety tests
+on:
+  push:
+    branches: [main, xtra-trade-pro]
+    paths:
+      - "railway/**"
+      - "tests/**"
+      - ".github/workflows/worker-tests.yml"
+  pull_request:
+    paths:
+      - "railway/**"
+      - "tests/**"
+      - ".github/workflows/worker-tests.yml"
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run worker safety tests
+        run: python -m unittest discover -s tests -v
