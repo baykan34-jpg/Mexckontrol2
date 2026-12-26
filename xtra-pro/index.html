@@ -49,14 +49,16 @@ header{padding:17px 18px 14px;background:#080e18f2}
 
 <div class="section"><h2>GERÇEK MEXC EMRİ</h2><span class="hint danger">Onay zorunlu · Maks. 5 pozisyon</span></div>
 <div class="card" style="display:grid;gap:10px">
- <div class="hint" id="liveTradeStatus">Gerçek emir kapısı Termux tarafında varsayılan KAPALI. Açık değilse emir gönderilemez.</div>
+ <div class="hint" id="liveTradeStatus">Gerçek emir kapısı Termux tarafında açık olmalı. Otomatik işlem varsayılan KAPALI.</div>
+ <button id="autoTradeToggle" onclick="toggleAutoTrading()" style="background:#4b2029;border-color:#a53c50;color:#ffd8de;padding:14px">OTOMATİK İŞLEM: KAPALI</button>
+ <div class="hint">Açıldığında yalnızca Binance + MEXC ortak sinyali 80/100 ve üzerindeyse, tarama başına en fazla 1 emir dener. TP/SL 15 dakikalık ATR ile hesaplanır. 25 USDT teminat · 10x · Cross/Hedge.</div>
  <div class="grid2">
   <label class="hint">MEXC USDT paritesi · Cross / Hedge<input id="liveSymbol" class="trade-input" value="BTC_USDT" autocomplete="off"></label>
   <label class="hint">Yön<select id="liveSide" class="trade-input"><option value="LONG">LONG</option><option value="SHORT">SHORT</option></select></label>
  </div>
  <div class="grid2">
-  <label class="hint">Kaldıraç (1–10x)<input id="liveLeverage" class="trade-input" type="number" min="1" max="10" value="2"></label>
-  <label class="hint">Teminat (USDT · maks. 25)<input id="liveMargin" class="trade-input" type="number" min="1" max="25" step="0.1" value="5"></label>
+  <label class="hint">Kaldıraç (1–10x)<input id="liveLeverage" class="trade-input" type="number" min="1" max="10" value="10"></label>
+  <label class="hint">Teminat (USDT · maks. 25)<input id="liveMargin" class="trade-input" type="number" min="1" max="25" step="0.1" value="25"></label>
  </div>
  <div class="grid2">
   <label class="hint">Referans giriş fiyatı<input id="liveEntry" class="trade-input" type="number" min="0" step="any" placeholder="Güncel fiyat"></label>
@@ -81,7 +83,7 @@ header{padding:17px 18px 14px;background:#080e18f2}
 <div class="footer">XTRA TRADE PRO · Veriler Binance & MEXC herkese açık piyasa API'lerinden alınır.<br>Bu ekran yatırım tavsiyesi değildir. Simülasyon modudur; gerçek emir göndermez.</div>
 </main>
 <script>
-const $=id=>document.getElementById(id);let mode='common',data={binance:[],mexc:[]},marketInfo={binance:null,mexc:null},selected=null,klines=[],paper=JSON.parse(localStorage.getItem('xtraPaper')||'{"balance":1000,"positions":[]}');
+const $=id=>document.getElementById(id);let mode='common',data={binance:[],mexc:[]},marketInfo={binance:null,mexc:null},selected=null,klines=[],autoTrading=false,autoInFlight=false,autoSeen=new Set(),paper=JSON.parse(localStorage.getItem('xtraPaper')||'{"balance":1000,"positions":[]}');
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:6});const pct=n=>(n>=0?'+':'')+n.toFixed(2)+'%';
 async function get(url){let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
 async function scan(){
@@ -114,7 +116,7 @@ async function scan(){
   $('nScan').textContent=String((br.status==='fulfilled'?60:0)+(mr.status==='fulfilled'?60:0));
   render();
   $('updated').textContent=(br.status==='fulfilled'||mr.status==='fulfilled')?'Son güncelleme '+new Date().toLocaleTimeString('tr-TR'):'Borsa bağlantısı kurulamadı';
-  $('liveStatus')?.textContent;
+  if(autoTrading) await runAutoTradeCycle();
  }catch(e){$('updated').textContent='Veri hatası: '+(e.message||'bağlantı kurulamadı');console.error('XTRA scan error',e)}
  finally{if(btn)btn.disabled=false}
 }
@@ -141,6 +143,48 @@ function resetPaper(){if(confirm('Sanal bakiye ve pozisyonlar sıfırlansın mı
 function closePaper(i){let p=paper.positions[i];if(!p)return;let m=markPnl(p);let suggested=m.price||p.entry;let val=prompt('Pozisyonu hangi fiyattan kapatalım? (USDT)',String(suggested));if(val===null)return;let exit=Number(val);if(!Number.isFinite(exit)||exit<=0){alert('Geçersiz kapatma fiyatı.');return}m={price:exit,pnl:p.qty*(exit-p.entry)*(p.side==='LONG'?1:-1)};paper.balance+=p.margin+m.pnl;paper.positions.splice(i,1);save();alert('Pozisyon kapatıldı. Gerçek emir gönderilmedi. Gerçekleşen simülasyon K/Z: '+(m.pnl>=0?'+':'')+fmt(m.pnl)+' USDT')}
 $('tradeLeverage').addEventListener('change',updateTradePreview);$('tradeMargin').addEventListener('input',updateTradePreview);$('tradeExchange').addEventListener('change',updateTradePreview);$('tradeSymbol').addEventListener('input',updateTradePreview);
 
+
+
+function toggleAutoTrading(){
+ autoTrading=!autoTrading;
+ const b=$('autoTradeToggle');
+ b.textContent='OTOMATİK İŞLEM: '+(autoTrading?'AÇIK':'KAPALI');
+ b.style.background=autoTrading?'#124438':'#4b2029';
+ b.style.borderColor=autoTrading?'#1a8b70':'#a53c50';
+ $('liveTradeStatus').textContent=autoTrading?'Otomatik sinyal takibi açık. Gerçek emirler gönderilebilir.':'Otomatik işlem kapatıldı.';
+}
+function atrValue(x){
+ const h=x.highs||[],l=x.lows||[],c=x.closes||[];
+ if(h.length<16||l.length<16||c.length<16)return 0;
+ let tr=[];
+ for(let i=1;i<c.length;i++)tr.push(Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1])));
+ return tr.slice(-14).reduce((a,b)=>a+b,0)/14;
+}
+async function runAutoTradeCycle(){
+ if(!autoTrading||autoInFlight)return;
+ const token=$('bridgeToken').value.trim();
+ if(!token){$('liveTradeStatus').textContent='Otomatik işlem beklemede: önce MEXC yerel bağlantı tokenini gir.';return;}
+ const candidate=commonSignals().find(x=>x.score>=80&&x.price>0);
+ if(!candidate){$('liveTradeStatus').textContent='Otomatik tarama: 80/100 üzeri ortak sinyal yok.';return;}
+ const key=candidate.symbol+':'+candidate.side;
+ if(autoSeen.has(key))return;
+ const a=atrValue(candidate),entry=Number(candidate.price);
+ if(!a||!Number.isFinite(a)){ $('liveTradeStatus').textContent='Otomatik emir atlandı: ATR hesaplanamadı.';return; }
+ const sl=entry+(candidate.side==='LONG'?-1.5:1.5)*a;
+ const tp=entry+(candidate.side==='LONG'?3:-3)*a;
+ if(!(sl>0&&tp>0)){ $('liveTradeStatus').textContent='Otomatik emir atlandı: geçersiz TP/SL.';return; }
+ autoInFlight=true;
+ const body={confirm:true,symbol:candidate.symbol,side:candidate.side,leverage:10,margin:25,entry,stopLoss:sl,takeProfit:tp,source:'auto',signalScore:candidate.score};
+ $('liveTradeStatus').textContent='Güçlü sinyal: '+candidate.symbol+' '+candidate.side+' · emir gönderiliyor…';
+ try{
+  const r=await fetch('http://127.0.0.1:8765/order',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||('HTTP '+r.status));
+  autoSeen.add(key);
+  $('liveTradeStatus').textContent='OTOMATİK EMİR KABUL EDİLDİ · '+candidate.symbol+' '+candidate.side+' · Skor '+candidate.score.toFixed(0)+' · SL '+fmt(sl)+' · TP '+fmt(tp);
+  connectBridge();
+ }catch(e){$('liveTradeStatus').textContent='Otomatik emir reddedildi: '+e.message;}
+ finally{autoInFlight=false;}
+}
 
 async function placeLiveOrder(){
  const token=$('bridgeToken').value.trim();
