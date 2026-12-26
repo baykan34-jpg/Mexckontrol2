@@ -112,6 +112,11 @@ def scan_loop():
 
 import hmac, hashlib
 from urllib.parse import urlencode
+
+def app_authorized(headers):
+    expected=os.environ.get("XTRA_APP_TOKEN","").strip()
+    supplied=str(headers.get("X-XTRA-Token","")).strip()
+    return bool(expected and supplied and hmac.compare_digest(expected,supplied))
 def mexc_private_get(path, params=None):
     key=os.environ.get("MEXC_ACCESS_KEY","").strip()
     secret=os.environ.get("MEXC_SECRET_KEY","").strip()
@@ -453,20 +458,42 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS"); self.send_header("Access-Control-Allow-Headers","Content-Type, X-XTRA-Confirm")
         self.end_headers()
     def do_POST(self):
-        if self.path!="/api/trade/preflight":
+        if self.path not in ("/api/trade/preflight","/api/trade/intent"):
             self.send_response(404); self.end_headers(); return
+        if not app_authorized(self.headers):
+            self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
+            self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
         try:
             length=int(self.headers.get("Content-Length","0"))
             if length<2 or length>4096: raise ValueError("INVALID_BODY_SIZE")
             body=json.loads(self.rfile.read(length).decode("utf-8"))
-            self.send_json(trade_preflight(body))
+            result=trade_preflight(body)
+            if self.path=="/api/trade/preflight":
+                self.send_json(result); return
+            if not result.get("ok"):
+                self.send_json(result); return
+            intent,created=create_trade_intent(result["symbol"],result["side"],
+                str(body.get("idempotency_key","")),float(body.get("stop_loss",0)),float(body.get("take_profit",0)))
+            if intent["status"]=="AWAITING_CONFIRMATION":
+                intent=transition_trade_intent(intent["id"],"PREFLIGHTED")
+            self.send_json({"ok":True,"intent":intent,"created":created,
+                "orders_enabled":False,"order_sent":False,
+                "message":"Ön kontrol tamamlandı. Canlı emir kilidi kapalı; emir gönderilmedi."})
         except Exception as e:
-            self.send_json({"ok":False,"orders_enabled":False,"error":str(e)[:120]})
+            self.send_json({"ok":False,"orders_enabled":False,"order_sent":False,"error":str(e)[:120]})
     def do_GET(self):
         if self.path=="/health":
             self.send_json({"ok":True,"service":"xtra-trade-pro","worker":"market_scanner","orders_enabled":False}); return
         if self.path=="/api/mexc/connection":
+            if not app_authorized(self.headers):
+                self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"authenticated":false,"error":"APP_AUTH_REQUIRED"}'); return
             self.send_json(mexc_connection_probe()); return
+        if self.path=="/api/trade/intents":
+            if not app_authorized(self.headers):
+                self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
+            self.send_json({"ok":True,"orders_enabled":get_live_order_switch(),"intents":list_trade_intents()}); return
         if self.path in ("/status","/api/status"):
             with LOCK: data=dict(STATE); data["orders_enabled"]=False
             self.send_json(data); return
