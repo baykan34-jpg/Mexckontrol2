@@ -1,48 +1,138 @@
 #!/usr/bin/env python3
-"""XTRA TRADE PRO cloud worker scaffold.
-
-Safety defaults: live trading is disabled. This service deliberately does not
-place orders. A verified strategy, durable idempotency store, MEXC signing,
-position reconciliation and TP/SL verification must be implemented and tested
-before live execution can be enabled.
-"""
-import json
-import os
-import threading
-import time
+"""XTRA TRADE PRO cloud market scanner. Public market data only; no order routes."""
+import json, os, threading, time, urllib.request, urllib.parse, math
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from datetime import datetime, timezone
 
-PORT = int(os.environ.get("PORT", "8080"))
-LIVE = os.environ.get("XTRA_LIVE_TRADING", "0") == "1"
+PORT=int(os.environ.get("PORT","8080"))
+INTERVAL=int(os.environ.get("SCAN_INTERVAL_SECONDS","90"))
+SCAN_LIMIT=max(10,min(60,int(os.environ.get("SCAN_LIMIT","40"))))
+LOCK=threading.Lock()
+STATE={"ok":True,"worker":"market_scanner","orders_enabled":False,"scanning":False,"last_scan":None,"last_error":None,"exchanges":{}}
+
+def get_json(url, timeout=12):
+    req=urllib.request.Request(url,headers={"User-Agent":"XTRA-TRADE-PRO/1.0","Accept":"application/json"})
+    with urllib.request.urlopen(req,timeout=timeout) as r: return json.loads(r.read().decode())
+
+def ema(values, period):
+    if len(values)<period: return None
+    k=2/(period+1); out=sum(values[:period])/period
+    for v in values[period:]: out=v*k+out*(1-k)
+    return out
+
+def rsi(values, period=14):
+    if len(values)<=period: return None
+    gains=[]; losses=[]
+    for a,b in zip(values[-period-1:-1],values[-period:]):
+        d=b-a; gains.append(max(d,0)); losses.append(max(-d,0))
+    ag=sum(gains)/period; al=sum(losses)/period
+    if al==0: return 100.0
+    return 100-(100/(1+ag/al))
+
+def macd(values):
+    a=ema(values,12); b=ema(values,26)
+    if a is None or b is None:return None
+    return a-b
+
+def signal_from_closes(symbol, closes, price, change, volume):
+    if len(closes)<55:return None
+    e20=ema(closes,20); e50=ema(closes,50); rv=rsi(closes); mv=macd(closes)
+    prev=closes[-2]
+    score=0; side="NEUTRAL"
+    if e20>e50 and price>e20: score+=35
+    elif e20<e50 and price<e20: score-=35
+    if rv is not None:
+        if 52<=rv<=70: score+=20
+        elif 30<=rv<=48: score-=20
+        elif rv>75: score-=10
+        elif rv<25: score+=10
+    if mv is not None:
+        if mv>0: score+=20
+        elif mv<0: score-=20
+    if price>prev: score+=10
+    elif price<prev: score-=10
+    if change>0: score+=10
+    elif change<0: score-=10
+    if score>=35: side="LONG"
+    elif score<=-35: side="SHORT"
+    return {"symbol":symbol,"side":side,"score":abs(score),"price":price,"change24h":change,"rsi":round(rv,2) if rv is not None else None,"ema20":e20,"ema50":e50,"macd":mv,"volume24h":volume}
+
+def scan_mexc():
+    raw=get_json("https://contract.mexc.com/api/v1/contract/ticker")
+    rows=raw.get("data") or []
+    rows=[x for x in rows if x.get("symbol","").endswith("_USDT")]
+    rows.sort(key=lambda x:float(x.get("amount24") or 0),reverse=True)
+    results=[]
+    for t in rows[:SCAN_LIMIT]:
+        sym=t["symbol"]
+        try:
+            q=urllib.parse.urlencode({"interval":"Min15"})
+            k=get_json("https://contract.mexc.com/api/v1/contract/kline/"+urllib.parse.quote(sym,safe="_")+"?"+q)
+            d=k.get("data") or {}; closes=[float(x) for x in d.get("close",[])]
+            price=float(t.get("lastPrice") or 0); change=float(t.get("riseFallRate") or 0)*100
+            sig=signal_from_closes(sym,closes,price,change,float(t.get("amount24") or 0))
+            if sig: results.append(sig)
+        except Exception: continue
+        time.sleep(0.12)
+    results.sort(key=lambda x:x["score"],reverse=True)
+    return {"scanned":len(results),"longs":[x for x in results if x["side"]=="LONG"],"shorts":[x for x in results if x["side"]=="SHORT"],"all":results}
+
+def scan_binance():
+    tickers=get_json("https://fapi.binance.com/fapi/v1/ticker/24hr")
+    rows=[x for x in tickers if x.get("symbol","").endswith("USDT")]
+    rows.sort(key=lambda x:float(x.get("quoteVolume") or 0),reverse=True)
+    results=[]
+    for t in rows[:SCAN_LIMIT]:
+        sym=t["symbol"]
+        try:
+            params=urllib.parse.urlencode({"symbol":sym,"interval":"15m","limit":100})
+            candles=get_json("https://fapi.binance.com/fapi/v1/klines?"+params)
+            closes=[float(x[4]) for x in candles]
+            sig=signal_from_closes(sym,closes,float(t.get("lastPrice") or 0),float(t.get("priceChangePercent") or 0),float(t.get("quoteVolume") or 0))
+            if sig: results.append(sig)
+        except Exception: continue
+        time.sleep(0.08)
+    results.sort(key=lambda x:x["score"],reverse=True)
+    return {"scanned":len(results),"longs":[x for x in results if x["side"]=="LONG"],"shorts":[x for x in results if x["side"]=="SHORT"],"all":results}
+
+def scan_loop():
+    while True:
+        with LOCK: STATE["scanning"]=True
+        errors=[]
+        for name,fn in (("mexc",scan_mexc),("binance",scan_binance)):
+            try:
+                result=fn()
+                with LOCK: STATE["exchanges"][name]=result
+            except Exception as e: errors.append(name+": "+str(e)[:180])
+        with LOCK:
+            STATE["last_scan"]=datetime.now(timezone.utc).isoformat()
+            STATE["last_error"]="; ".join(errors) if errors else None
+            STATE["scanning"]=False
+        time.sleep(max(30,INTERVAL))
 
 class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        if self.path not in ("/health", "/status"):
-            self.send_error(404)
-            return
-        payload = {
-            "ok": True,
-            "service": "xtra-trade-pro-cloud",
-            "worker": "scaffold_only",
-            "live_trading_configured": LIVE,
-            "orders_enabled": False,
-            "message": "Cloud service is reachable; trading engine is not enabled."
-        }
-        body = json.dumps(payload).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
+    def send_json(self,obj):
+        body=json.dumps(obj,separators=(",",":"),allow_nan=False).encode()
+        self.send_response(200); self.send_header("Content-Type","application/json; charset=utf-8")
+        self.send_header("Access-Control-Allow-Origin","*"); self.send_header("Cache-Control","no-store")
+        self.send_header("Content-Length",str(len(body))); self.end_headers(); self.wfile.write(body)
+    def do_OPTIONS(self):
+        self.send_response(204); self.send_header("Access-Control-Allow-Origin","*")
+        self.send_header("Access-Control-Allow-Methods","GET, OPTIONS"); self.send_header("Access-Control-Allow-Headers","Content-Type")
         self.end_headers()
-        self.wfile.write(body)
-    def log_message(self, fmt, *args):
-        print("[http] " + (fmt % args), flush=True)
+    def do_GET(self):
+        if self.path=="/health":
+            self.send_json({"ok":True,"service":"xtra-trade-pro","worker":"market_scanner","orders_enabled":False}); return
+        if self.path in ("/status","/api/status"):
+            with LOCK: data=dict(STATE); data["orders_enabled"]=False
+            self.send_json(data); return
+        if self.path in ("/api/signals","/signals"):
+            with LOCK: data={"last_scan":STATE["last_scan"],"last_error":STATE["last_error"],"exchanges":STATE["exchanges"],"orders_enabled":False}
+            self.send_json(data); return
+        self.send_response(404); self.end_headers()
+    def log_message(self,fmt,*args): print("[http] "+(fmt%args),flush=True)
 
-def worker_loop():
-    while True:
-        # Intentionally no exchange orders or API-key use in this scaffold.
-        time.sleep(30)
-
-if __name__ == "__main__":
-    threading.Thread(target=worker_loop, daemon=True).start()
-    print(f"XTRA cloud scaffold listening on 0.0.0.0:{PORT}; orders disabled", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+if __name__=="__main__":
+    threading.Thread(target=scan_loop,daemon=True).start()
+    print("XTRA cloud scanner started; real orders disabled",flush=True)
+    ThreadingHTTPServer(("0.0.0.0",PORT),Handler).serve_forever()
