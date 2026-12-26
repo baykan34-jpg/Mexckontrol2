@@ -88,7 +88,7 @@ def place_user_order(body):
     active=[p for p in pos if int(p.get("state",1) or 1)==1 and float(p.get("holdVol",0) or 0)>0]
     orders=records(open_orders_snapshot())
     opening=[o for o in orders if int(o.get("side",0) or 0) in (1,3)]
-    if len(active)+len(opening)>=MAX_POSITIONS: raise MexcError("3 pozisyon/emir siniri dolu. Once birini kapat.")
+    if len(active)+len(opening)>=MAX_POSITIONS: raise MexcError("5 pozisyon/emir siniri dolu. Once birini kapat.")
     desired_position_type = 1 if side == "LONG" else 2
     if any(p.get("symbol")==symbol and int(p.get("positionType",0) or 0)==desired_position_type for p in active):
         raise MexcError("Bu coin ve yon icin zaten acik pozisyon var.")
@@ -157,6 +157,6 @@ def main():
     if not ACCESS or not SECRET: raise SystemExit("MEXC_ACCESS_KEY ve MEXC_SECRET_KEY tanimlayin.")
     server=ThreadingHTTPServer((HOST,PORT),Handler)
     print("XTRA TRADE PRO bridge: http://%s:%s | live=%s"%(HOST,PORT,LIVE_ENABLED))
-    print("Gercek emir varsayilan KAPALI; Cross + Hedge; en fazla 5 pozisyon; emir onayi zorunlu.")
+    print("Gercek emir kapisi XTRA_LIVE_TRADING ile kontrol edilir; Cross + Hedge; en fazla 5 pozisyon; her emirde TP/SL zorunlu.")
     server.serve_forever()
 if __name__=="__main__": main()
