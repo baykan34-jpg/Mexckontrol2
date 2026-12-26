@@ -140,6 +140,47 @@ def mexc_private_post(path, payload):
     if not data.get("success"): raise RuntimeError("MEXC_API_REJECTED_"+str(data.get("code","unknown")))
     return data.get("data")
 
+def mexc_contract_sizing(symbol, margin_usdt=25, leverage=10):
+    """Read-only contract validation and conservative market-order volume estimate."""
+    from decimal import Decimal, ROUND_DOWN
+    meta=get_json("https://contract.mexc.com/api/v1/contract/detail/country?"+urlencode({"symbol":symbol}))
+    if not meta.get("success"): raise RuntimeError("MEXC_CONTRACT_METADATA_FAILED")
+    item=meta.get("data")
+    if isinstance(item,list): item=next((x for x in item if x.get("symbol")==symbol),None)
+    if not isinstance(item,dict) or item.get("symbol")!=symbol: raise RuntimeError("MEXC_CONTRACT_NOT_FOUND")
+    if int(item.get("futureType",0))!=1 or str(item.get("quoteCoin","")).upper()!="USDT" or str(item.get("settleCoin","")).upper()!="USDT":
+        raise RuntimeError("CONTRACT_NOT_USDT_PERPETUAL")
+    if int(item.get("state",0))!=0: raise RuntimeError("CONTRACT_NOT_ACTIVE")
+    if int(item.get("positionOpenType",0)) not in (2,3): raise RuntimeError("CROSS_MARGIN_NOT_SUPPORTED")
+    max_lev=int(item.get("countryConfigContractMaxLeverage") or item.get("maxLeverage") or 0)
+    if max_lev<leverage or int(item.get("minLeverage",1))>leverage: raise RuntimeError("LEVERAGE_NOT_SUPPORTED")
+    contract_size=Decimal(str(item.get("contractSize") or "0"))
+    vol_unit=Decimal(str(item.get("volUnit") or "0"))
+    min_vol=Decimal(str(item.get("minVol") or "0"))
+    max_vol=Decimal(str(item.get("maxVol") or "0"))
+    if min(contract_size,vol_unit,min_vol,max_vol)<=0: raise RuntimeError("INVALID_CONTRACT_PRECISION")
+    tick=get_json("https://contract.mexc.com/api/v1/contract/ticker?"+urlencode({"symbol":symbol}))
+    td=tick.get("data")
+    if isinstance(td,list): td=next((x for x in td if x.get("symbol")==symbol),None)
+    if not isinstance(td,dict): raise RuntimeError("MEXC_TICKER_UNAVAILABLE")
+    price=Decimal(str(td.get("fairPrice") or td.get("lastPrice") or "0"))
+    if price<=0: raise RuntimeError("INVALID_MARKET_PRICE")
+    target_notional=Decimal(str(margin_usdt))*Decimal(str(leverage))
+    raw_vol=target_notional/(price*contract_size)
+    vol=(raw_vol/vol_unit).to_integral_value(rounding=ROUND_DOWN)*vol_unit
+    if vol<min_vol: raise RuntimeError("MINIMUM_CONTRACT_SIZE_EXCEEDS_25_USDT_MARGIN")
+    if vol>max_vol: raise RuntimeError("MAXIMUM_CONTRACT_SIZE_EXCEEDED")
+    estimated_notional=vol*contract_size*price
+    estimated_margin=estimated_notional/Decimal(str(leverage))
+    if estimated_margin>Decimal(str(margin_usdt))*Decimal("1.01"):
+        raise RuntimeError("ROUNDED_SIZE_EXCEEDS_MARGIN_CAP")
+    return {"contract_size":str(contract_size),"price":str(price),"volume":str(vol),
+            "vol_unit":str(vol_unit),"min_volume":str(min_vol),"max_volume":str(max_vol),
+            "estimated_notional_usdt":float(estimated_notional),
+            "estimated_margin_usdt":float(estimated_margin),
+            "price_scale":int(item.get("priceScale",0)),"vol_scale":int(item.get("volScale",0)),
+            "max_leverage":max_lev,"contract_state":int(item.get("state",0))}
+
 def trade_preflight(body):
     """Validate a proposed first test without placing any order."""
     if not isinstance(body,dict): return {"ok":False,"error":"INVALID_BODY"}
@@ -162,11 +203,12 @@ def trade_preflight(body):
         if same: return {"ok":False,"error":"POSITION_ALREADY_OPEN_FOR_SYMBOL","open_positions":len(positions)}
         usdt=[a for a in (assets or []) if str(a.get("currency","")).upper()=="USDT"]
         if not usdt: return {"ok":False,"error":"USDT_ASSET_NOT_FOUND"}
+        sizing=mexc_contract_sizing(symbol,25,10)
         return {"ok":True,"orders_enabled":False,"order_sent":False,
                 "symbol":symbol,"side":side,"margin_usdt":25,"leverage":10,
-                "open_type":"CROSS","position_mode":"HEDGE",
+                "open_type":"CROSS","position_mode":"HEDGE","sizing":sizing,
                 "open_positions":len(positions),"open_tpsl_orders":len(stops or []),
-                "account_authenticated":True,"note":"Preflight only; no order was sent."}
+                "account_authenticated":True,"note":"Read-only sizing preflight; no order was sent."}
     except Exception as e:
         msg=str(e)
         return {"ok":False,"error":msg if msg.startswith("MEXC_") else "MEXC_PREFLIGHT_FAILED"}
