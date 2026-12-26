@@ -380,9 +380,13 @@ def execute_confirmed_trade(intent_id, confirmation_id):
         result=transition_trade_intent(intent_id,"PROTECTED")
         return {"ok":True,"status":"PROTECTED","intent":result,"order_id":order_id,"position_id":str(position["positionId"]),"entry_price":order.get("dealAvgPrice"),"volume":order.get("dealVol"),"tpsl":verify}
     except Exception as exc:
-        # Fail closed: do not retry an order automatically. A filled but unprotected position is surfaced as critical.
-        try: transition_trade_intent(intent_id,"FAILED",error_code=str(exc)[:120],order_id=locals().get("order_id"))
-        except Exception: pass
+        # Any uncertainty after submission is a hard stop. Never retry or open another position
+        # until the account is reconciled by an operator.
+        disable_live_orders("EXECUTION_FAILURE_REQUIRES_RECONCILIATION")
+        try:
+            transition_trade_intent(intent_id,"FAILED",error_code=str(exc)[:120],order_id=locals().get("order_id"))
+        except Exception:
+            pass
         raise
 
 def trade_preflight(body):
