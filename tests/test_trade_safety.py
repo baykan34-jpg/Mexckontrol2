@@ -53,6 +53,18 @@ class TradeSafetyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "INVALID_TRADE_STATE_TRANSITION"):
             worker.transition_trade_intent(intent["id"], "SUBMITTING")
 
+    def test_live_executor_stays_locked_by_default(self):
+        intent, _ = worker.create_trade_intent("BTC_USDT", "LONG", "test-live-lock-00001", 90, 110)
+        worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
+        with self.assertRaisesRegex(RuntimeError, "LIVE_ORDERS_KILL_SWITCH_OFF"):
+            worker.execute_confirmed_trade(intent["id"], "confirm-token-12345678")
+
+    def test_live_executor_requires_explicit_confirmation(self):
+        intent, _ = worker.create_trade_intent("BTC_USDT", "LONG", "test-live-confirm-01", 90, 110)
+        worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
+        with self.assertRaisesRegex(ValueError, "EXPLICIT_CONFIRMATION_REQUIRED"):
+            worker.execute_confirmed_trade(intent["id"], "")
+
     def test_tpsl_payload_is_bound_to_position(self):
         p={"positionId":123,"holdVol":2,"holdAvgPrice":100,"positionType":1}
         payload=worker.build_position_tpsl_payload(p,95,110)
