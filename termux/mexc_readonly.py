@@ -70,6 +70,10 @@ def public_contract(symbol):
     return d
 
 def place_user_order(body):
+    # Hard safety lock: MEXC order placement stays disabled until post-fill
+    # position-level TP/SL creation and verification, emergency close handling,
+    # idempotency, and cloud-worker tests are implemented and audited.
+    raise MexcError("Gercek emirler guvenlik kilidinde: pozisyon bazli TP/SL ve dolum sonrasi dogrulama henuz test edilmedi.")
     if isinstance(body, dict) and body.get("source") == "auto":
         raise MexcError("Otomatik emirler TP/SL dogrulamasi ve bulut motoru tamamlanana kadar kilitli.")
     if not LIVE_ENABLED: raise MexcError("Gercek emir modu Termux'ta kapali. XTRA_LIVE_TRADING=1 olmadan emir gonderilmez.")
