@@ -129,6 +129,22 @@ $('tradeLeverage').addEventListener('change',updateTradePreview);$('tradeMargin'
 
 
 // Local Termux bridge and direct-device order routes removed. Trading is cloud-only and remains disabled until the server-side MEXC engine is implemented and verified.
+async function loadMexcAccountStatus(){
+ const el=$('cloudTradeStatus'),engine=$('cloudTradeEngine');
+ if(!el||!engine)return;
+ try{
+  const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/mexc/connection',{cache:'no-store'});
+  const j=await r.json();
+  if(j.authenticated){
+   engine.textContent='API bağlantısı doğrulandı';
+   el.textContent='MEXC API erişimi doğrulandı · Açık pozisyon: '+j.open_positions+' · Aktif TP/SL: '+j.open_tpsl_orders+' · Gerçek emirler güvenlik nedeniyle kapalı.';
+  }else{
+   engine.textContent=j.configured?'Yetki / bağlantı hatası':'API anahtarı bulunamadı';
+   el.textContent='MEXC bağlantısı doğrulanamadı: '+(j.error||'API hatası')+'. Gerçek emir gönderimi kapalı.';
+  }
+ }catch(e){engine.textContent='Bağlantı kontrol edilemedi';el.textContent='MEXC bağlantı kontrolü başarısız: '+e.message;}
+}
+loadMexcAccountStatus();setInterval(loadMexcAccountStatus,60000);
 async function loadCloudScanner(){
  try{
   const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/signals',{cache:'no-store'});
