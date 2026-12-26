@@ -417,6 +417,10 @@ def trade_preflight(body):
         usdt=[a for a in (assets or []) if str(a.get("currency","")).upper()=="USDT"]
         if not usdt: return {"ok":False,"error":"USDT_ASSET_NOT_FOUND"}
         sizing=mexc_contract_sizing(symbol,25,10)
+        sl=float(body.get("stop_loss") or 0); tp=float(body.get("take_profit") or 0); px=float(sizing["price"])
+        if sl<=0 or tp<=0: return {"ok":False,"error":"STOP_LOSS_AND_TAKE_PROFIT_REQUIRED"}
+        if side=="LONG" and not sl<px<tp: return {"ok":False,"error":"LONG_STOP_TARGET_DIRECTION_INVALID","reference_price":px}
+        if side=="SHORT" and not tp<px<sl: return {"ok":False,"error":"SHORT_STOP_TARGET_DIRECTION_INVALID","reference_price":px}
         return {"ok":True,"orders_enabled":False,"order_sent":False,
                 "symbol":symbol,"side":side,"margin_usdt":25,"leverage":10,
                 "open_type":"CROSS","position_mode":"HEDGE","sizing":sizing,
