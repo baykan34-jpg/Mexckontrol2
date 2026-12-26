@@ -330,17 +330,55 @@ def build_position_tpsl_payload(position, stop_loss, take_profit):
             "takeProfitReverse":2,
             "stopLossReverse":2,"priceProtect":1}
 
+def assess_position_tpsl(position, stop_orders):
+    """Require one active position-level TP/SL order covering the full live position."""
+    pid=str(position.get("positionId") or "")
+    symbol=str(position.get("symbol") or "").upper()
+    ptype=int(position.get("positionType") or 0)
+    hold=float(position.get("holdVol") or 0)
+    if not pid or not symbol or ptype not in (1,2) or hold<=0:
+        return {"verified":False,"status":"POSITION_DATA_INVALID","active_tpsl_orders":0}
+    candidates=[]
+    for order in stop_orders or []:
+        try:
+            if (str(order.get("positionId") or "") != pid
+                or str(order.get("symbol") or "").upper() != symbol
+                or int(order.get("positionType") or 0) != ptype
+                or int(order.get("state",0)) != 1
+                or int(order.get("volType",0)) != 2
+                or int(order.get("errorCode") or 0) != 0
+                or int(order.get("isFinished",0)) != 0):
+                continue
+            sl=float(order.get("stopLossPrice") or 0)
+            tp=float(order.get("takeProfitPrice") or 0)
+            vol=float(order.get("vol") or 0)
+            actual=float(order.get("realityVol") or vol)
+            if sl<=0 or tp<=0 or vol<=0 or actual<=0:
+                continue
+            tolerance=max(1e-9,hold*1e-8)
+            if abs(vol-hold)<=tolerance and abs(actual-hold)<=tolerance:
+                candidates.append(order)
+        except (TypeError,ValueError):
+            continue
+    if len(candidates)==1:
+        x=candidates[0]
+        return {"verified":True,"status":"FULLY_PROTECTED","position_id":pid,
+                "tpsl_id":str(x.get("id") or ""),"volume":x.get("vol"),
+                "stop_loss":x.get("stopLossPrice"),"take_profit":x.get("takeProfitPrice"),
+                "active_tpsl_orders":1}
+    return {"verified":False,"status":"TP_SL_MISSING_OR_PARTIAL" if not candidates else "TP_SL_AMBIGUOUS",
+            "position_id":pid,"active_tpsl_orders":len(candidates)}
+
 def verify_position_tpsl(position, stop_loss, take_profit):
     """Read-only verification of active TP and SL for the exact position."""
     pid=str(position.get("positionId") or ""); symbol=str(position.get("symbol") or "")
     want_type=int(position.get("positionType") or 0)
     rows=mexc_private_get("/api/v1/private/stoporder/open_orders",{"symbol":symbol}) or []
-    matches=[x for x in rows if str(x.get("positionId"))==pid and int(x.get("state",0))==1
-             and int(x.get("volType",0))==2 and int(x.get("positionType",0))==want_type]
-    for x in matches:
-        if abs(float(x.get("stopLossPrice") or 0)-float(stop_loss))<1e-10 and abs(float(x.get("takeProfitPrice") or 0)-float(take_profit))<1e-10:
-            return {"verified":True,"position_id":pid,"tpsl_id":str(x.get("id")),"volume":x.get("vol")}
-    return {"verified":False,"position_id":pid,"active_candidates":len(matches)}
+    assessment=assess_position_tpsl(position,rows)
+    if assessment.get("verified") and abs(float(assessment.get("stop_loss") or 0)-float(stop_loss))<1e-10 and abs(float(assessment.get("take_profit") or 0)-float(take_profit))<1e-10:
+        return assessment
+    return {"verified":False,"position_id":pid,"status":assessment.get("status","TP_SL_NOT_VERIFIED"),
+            "active_candidates":assessment.get("active_tpsl_orders",0)}
 
 def execute_confirmed_trade(intent_id, confirmation_id):
     """Live executor. Requires global kill switch and an explicit per-intent confirmation."""
@@ -526,15 +564,15 @@ class Handler(BaseHTTPRequestHandler):
                     pid=str(p.get("positionId") or "")
                     symbol=str(p.get("symbol") or "")
                     ptype=int(p.get("positionType") or 0)
-                    related=[x for x in stops if str(x.get("positionId") or "")==pid and int(x.get("state",0))==1]
-                    sl=next((x.get("stopLossPrice") for x in related if float(x.get("stopLossPrice") or 0)>0),None)
-                    tp=next((x.get("takeProfitPrice") for x in related if float(x.get("takeProfitPrice") or 0)>0),None)
+                    protection=assess_position_tpsl(p,stops)
                     safe.append({
                         "position_id":pid,"symbol":symbol,"side":"LONG" if ptype==1 else "SHORT" if ptype==2 else "UNKNOWN",
                         "quantity":p.get("holdVol"),"entry_price":p.get("holdAvgPrice") or p.get("openAvgPrice"),
                         "leverage":p.get("leverage"),"margin":p.get("margin"),"unrealized_pnl":p.get("unrealisedPnl") or p.get("unRealizedPnl"),
-                        "liquidation_price":p.get("liquidatePrice"),"stop_loss":sl,"take_profit":tp,
-                        "tpsl_verified":bool(sl and tp),"active_tpsl_orders":len(related)
+                        "liquidation_price":p.get("liquidatePrice"),
+                        "stop_loss":protection.get("stop_loss"),"take_profit":protection.get("take_profit"),
+                        "tpsl_verified":protection.get("verified",False),"tpsl_status":protection.get("status"),
+                        "active_tpsl_orders":protection.get("active_tpsl_orders",0)
                     })
                 self.send_json({"ok":True,"positions":safe,"count":len(safe),"orders_enabled":False})
             except Exception as e:
