@@ -148,6 +148,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path=="/health":
             self.send_json({"ok":True,"service":"xtra-trade-pro","worker":"market_scanner","orders_enabled":False}); return
+        if self.path=="/api/mexc/connection":
+            self.send_json(mexc_connection_probe()); return
         if self.path in ("/status","/api/status"):
             with LOCK: data=dict(STATE); data["orders_enabled"]=False
             self.send_json(data); return
