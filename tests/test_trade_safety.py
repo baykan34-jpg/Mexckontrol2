@@ -40,6 +40,15 @@ class TradeSafetyTests(unittest.TestCase):
         self.assertEqual(intent["margin_usdt"], 25)
         self.assertEqual(intent["leverage"], 10)
 
+    def test_trade_state_machine_rejects_skipped_states(self):
+        intent, _ = worker.create_trade_intent("BTC_USDT", "LONG", "test-key-state-0001")
+        with self.assertRaisesRegex(ValueError, "INVALID_TRADE_STATE_TRANSITION"):
+            worker.transition_trade_intent(intent["id"], "PROTECTED")
+        cancelled = worker.transition_trade_intent(intent["id"], "CANCELLED")
+        self.assertEqual(cancelled["status"], "CANCELLED")
+        with self.assertRaisesRegex(ValueError, "INVALID_TRADE_STATE_TRANSITION"):
+            worker.transition_trade_intent(intent["id"], "SUBMITTING")
+
     def test_tpsl_payload_is_bound_to_position(self):
         p={"positionId":123,"holdVol":2,"holdAvgPrice":100,"positionType":1}
         payload=worker.build_position_tpsl_payload(p,95,110)
