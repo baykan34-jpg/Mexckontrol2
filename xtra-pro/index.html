@@ -187,7 +187,8 @@ async function connectBridge(){
   $('bridgeAssets').textContent=assets.length+' varlik kaydi';
   $('bridgePositions').textContent=positions.length+' acik pozisyon';
   $('bridgeDetail').textContent='MEXC salt okunur baglantisi kuruldu. Gercek emir: KAPALI.';
-  status.textContent='Baglanti basarili';\n  try{const st=await fetch(base+'/trade-status',{headers:{Authorization:'Bearer '+token}}).then(x=>x.json());$('liveTradeStatus').textContent=st.live_orders?'GERÇEK EMİR KAPISI AÇIK · Maks. 3 pozisyon · Onay zorunlu':'Gerçek emir kapısı KAPALI · Termux XTRA_LIVE_TRADING=1 gerektirir.';}catch(_){}
+  status.textContent='Baglanti basarili';
+  try{const st=await fetch(base+'/trade-status',{headers:{Authorization:'Bearer '+token}}).then(x=>x.json());$('liveTradeStatus').textContent=st.live_orders?'GERÇEK EMİR KAPISI AÇIK · Maks. 3 pozisyon · Onay zorunlu':'Gerçek emir kapısı KAPALI · Termux XTRA_LIVE_TRADING=1 gerektirir.';}catch(_){}
  }catch(e){
   status.textContent='Baglanti hatasi: '+e.message;
   $('bridgeDetail').textContent='Tokeni ve Termux sunucusunun calistigini kontrol et.';
