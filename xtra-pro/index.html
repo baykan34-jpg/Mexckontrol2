@@ -51,35 +51,12 @@ body{background:#080f1a;padding-bottom:88px;font-size:14px}header{padding:13px 1
  <div class="hint">Gerçek emir gönderilmez. Seçtiğin giriş fiyatı, kaldıraç ve teminat kullanılır. Komisyon/funding şimdilik hesaba katılmaz.</div>
 </div>
 
-<div class="section" id="live-trade"><h2>MEXC işlem</h2><span class="hint danger">Onay zorunlu · Maks. 5 pozisyon</span></div>
-<div class="card" style="display:grid;gap:10px">
- <div class="hint" id="liveTradeStatus">Gerçek emir kapısı Termux tarafında açık olmalı. Otomatik işlem varsayılan KAPALI.</div>
- <button id="autoTradeToggle" onclick="toggleAutoTrading()" style="background:#4b2029;border-color:#a53c50;color:#ffd8de;padding:14px">OTOMATİK İŞLEM: KAPALI</button>
- <div class="hint">Açıldığında yalnızca Binance + MEXC ortak sinyali 80/100 ve üzerindeyse, tarama başına en fazla 1 emir dener. TP/SL 15 dakikalık ATR ile hesaplanır. 25 USDT teminat · 10x · Cross/Hedge.</div>
- <div class="grid2">
-  <label class="hint">MEXC USDT paritesi · Cross / Hedge<input id="liveSymbol" class="trade-input" value="BTC_USDT" autocomplete="off"></label>
-  <label class="hint">Yön<select id="liveSide" class="trade-input"><option value="LONG">LONG</option><option value="SHORT">SHORT</option></select></label>
- </div>
- <div class="grid2">
-  <label class="hint">Kaldıraç (1–10x)<input id="liveLeverage" class="trade-input" type="number" min="1" max="10" value="10"></label>
-  <label class="hint">Teminat (USDT · maks. 25)<input id="liveMargin" class="trade-input" type="number" min="1" max="25" step="0.1" value="25"></label>
- </div>
- <div class="grid2">
-  <label class="hint">Referans giriş fiyatı<input id="liveEntry" class="trade-input" type="number" min="0" step="any" placeholder="Güncel fiyat"></label>
-  <label class="hint">Stop-loss<input id="liveStop" class="trade-input" type="number" min="0" step="any" placeholder="Zorunlu"></label>
- </div>
- <label class="hint">Take-profit<input id="liveTarget" class="trade-input" type="number" min="0" step="any" placeholder="Zorunlu"></label>
- <button onclick="placeLiveOrder()" style="background:#4b2029;border-color:#a53c50;color:#ffd8de;padding:14px">GERÇEK EMİR GÖNDER · ONAY İSTE</button>
- <div class="hint">Bu düğme yalnızca sen bastığında emir talebi gönderir. Sunucu Cross margin + Hedge Mode, 3 pozisyon sınırı, teminat, kaldıraç ve SL/TP yönünü tekrar denetler. API anahtarı uygulamaya yazılmaz.</div>
-</div>
-<div class="section"><h2>MEXC hesap bağlantısı</h2><span class="hint">Hesap ve pozisyon bilgisi</span></div>
+<div class="section" id="live-trade"><h2>Bulut işlem bağlantısı</h2><span class="hint">Termux gerektirmez</span></div>
 <div class="card" style="display:grid;gap:9px">
- <div class="hint">Termux üzerinde mexc_readonly.py çalışırken yerel bağlantıyı kur. API anahtarı bu ekrana girilmez; yalnızca Termux'ta tutulur.</div>
- <input id="bridgeToken" class="trade-input" type="password" autocomplete="off" placeholder="Termux yerel bağlantı token'ı">
- <button onclick="connectBridge()" style="background:#123b38;border-color:#1a8b70;color:#7cf0ca">MEXC HESABINI OKU</button>
- <div id="bridgeStatus" class="hint">Bağlantı bekleniyor · Gerçek emir: KAPALI</div>
- <div class="grid2"><div class="metric"><small>Futures varlık yanıtı</small><b id="bridgeAssets">—</b></div><div class="metric"><small>Açık pozisyon yanıtı</small><b id="bridgePositions">—</b></div></div>
- <div class="hint" id="bridgeDetail">Güvenlik: Yerel token yalnızca bu oturumda kullanılır; sayfaya veya GitHub'a kaydedilmez.</div>
+ <div class="hint" id="cloudTradeStatus">Bulut tarayıcı bağlı. MEXC özel hesap/emir motoru henüz sunucuya kurulmadı; gerçek emir gönderimi kapalıdır.</div>
+ <div class="grid2"><div class="metric"><small>İşlem altyapısı</small><b id="cloudTradeEngine">Kurulum bekliyor</b></div><div class="metric"><small>Emir güvenliği</small><b>Kapalı</b></div></div>
+ <div class="hint">API anahtarları yalnızca Railway servisinin Variables alanında tutulmalıdır. APK, Termux veya GitHub içine API Secret konulmaz.</div>
+ <a href="https://railway.com/project/b29fbc99-cdc4-4d6c-9f81-f4c092c76956/service/a30973ad-ebf8-4323-a2a5-49fdffd6dd05?environmentId=c0c126d4-6079-4a11-a2fe-635524a1c4ec" target="_blank" rel="noopener" style="color:#6ff0c5">RAILWAY SERVİSİNİ AÇ ↗</a>
 </div>
 <div class="section" id="portfolio"><h2>Portföy</h2><span class="hint">GERÇEK EMİR: KAPALI</span></div>
 <div class="sim"><div><div class="hint">Sanal bakiye</div><b id="balance" style="font-size:21px">1,000.00 USDT</b></div><button onclick="resetPaper()">Sıfırla</button></div>
@@ -89,7 +66,7 @@ body{background:#080f1a;padding-bottom:88px;font-size:14px}header{padding:13px 1
 <nav class="bottom-nav" aria-label="Ana menü"><button onclick="goSection(\'market\')"><span>⌂</span>Piyasa</button><button onclick="goSection(\'signals\')"><span>⌁</span>Sinyaller</button><button onclick="goSection(\'portfolio\')"><span>▣</span>Portföy</button><button onclick="goSection(\'live-trade\')"><span>↗</span>İşlem</button></nav>
 <script>
 function goSection(id){const el=document.getElementById(id);if(el)el.scrollIntoView({behavior:"smooth",block:"start"});document.querySelectorAll(".bottom-nav button").forEach(b=>b.classList.remove("active"));const map={market:0,signals:1,portfolio:2,"live-trade":3};document.querySelectorAll(".bottom-nav button")[map[id]]?.classList.add("active");}
-const $=id=>document.getElementById(id);let mode='common',data={binance:[],mexc:[]},marketInfo={binance:null,mexc:null},selected=null,klines=[],autoTrading=false,autoInFlight=false,autoSeen=new Set(),paper=JSON.parse(localStorage.getItem('xtraPaper')||'{"balance":1000,"positions":[]}');
+const $=id=>document.getElementById(id);let mode='common',data={binance:[],mexc:[]},marketInfo={binance:null,mexc:null},selected=null,klines=[],paper=JSON.parse(localStorage.getItem('xtraPaper')||'{"balance":1000,"positions":[]}');
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:6});const pct=n=>(n>=0?'+':'')+n.toFixed(2)+'%';
 async function get(url){let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
 async function scan(){
@@ -122,7 +99,7 @@ async function scan(){
   $('nScan').textContent=String((br.status==='fulfilled'?60:0)+(mr.status==='fulfilled'?60:0));
   render();
   $('updated').textContent=(br.status==='fulfilled'||mr.status==='fulfilled')?'Son güncelleme '+new Date().toLocaleTimeString('tr-TR'):'Borsa bağlantısı kurulamadı';
-  if(autoTrading) await runAutoTradeCycle();
+  
  }catch(e){$('updated').textContent='Veri hatası: '+(e.message||'bağlantı kurulamadı');console.error('XTRA scan error',e)}
  finally{if(btn)btn.disabled=false}
 }
@@ -151,101 +128,7 @@ $('tradeLeverage').addEventListener('change',updateTradePreview);$('tradeMargin'
 
 
 
-function toggleAutoTrading(){
- autoTrading=false;
- const b=$('autoTradeToggle');
- b.textContent='OTOMATİK İŞLEM: KAPALI';
- b.style.background='#4b2029';
- b.style.borderColor='#a53c50';
- $('liveTradeStatus').textContent=autoTrading?'Otomatik emirler güvenlik doğrulaması tamamlanana kadar kilitli.':'Otomatik işlem güvenlik nedeniyle kapalı.';
-}
-function atrValue(x){
- const h=x.highs||[],l=x.lows||[],c=x.closes||[];
- if(h.length<16||l.length<16||c.length<16)return 0;
- let tr=[];
- for(let i=1;i<c.length;i++)tr.push(Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1])));
- return tr.slice(-14).reduce((a,b)=>a+b,0)/14;
-}
-async function runAutoTradeCycle(){
- if(!autoTrading||autoInFlight)return;
- const token=$('bridgeToken').value.trim();
- if(!token){$('liveTradeStatus').textContent='Otomatik işlem beklemede: önce MEXC yerel bağlantı tokenini gir.';return;}
- const candidate=commonSignals().find(x=>x.score>=80&&x.price>0);
- if(!candidate){$('liveTradeStatus').textContent='Otomatik tarama: 80/100 üzeri ortak sinyal yok.';return;}
- const key=candidate.symbol+':'+candidate.side;
- if(autoSeen.has(key))return;
- const a=atrValue(candidate),entry=Number(candidate.price);
- if(!a||!Number.isFinite(a)){ $('liveTradeStatus').textContent='Otomatik emir atlandı: ATR hesaplanamadı.';return; }
- const sl=entry+(candidate.side==='LONG'?-1.5:1.5)*a;
- const tp=entry+(candidate.side==='LONG'?3:-3)*a;
- if(!(sl>0&&tp>0)){ $('liveTradeStatus').textContent='Otomatik emir atlandı: geçersiz TP/SL.';return; }
- autoInFlight=true;
- const body={confirm:true,symbol:candidate.symbol,side:candidate.side,leverage:10,margin:25,entry,stopLoss:sl,takeProfit:tp,source:'auto',signalScore:candidate.score};
- $('liveTradeStatus').textContent='Güçlü sinyal: '+candidate.symbol+' '+candidate.side+' · emir gönderiliyor…';
- try{
-  const r=await fetch('http://127.0.0.1:8765/order',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||('HTTP '+r.status));
-  autoSeen.add(key);
-  $('liveTradeStatus').textContent='OTOMATİK EMİR KABUL EDİLDİ · '+candidate.symbol+' '+candidate.side+' · Skor '+candidate.score.toFixed(0)+' · SL '+fmt(sl)+' · TP '+fmt(tp);
-  connectBridge();
- }catch(e){$('liveTradeStatus').textContent='Otomatik emir reddedildi: '+e.message;}
- finally{autoInFlight=false;}
-}
-
-async function placeLiveOrder(){
- const token=$('bridgeToken').value.trim();
- if(!token){alert('Önce Termux yerel bağlantı tokenini gir.');return}
- const body={confirm:true,symbol:$('liveSymbol').value.trim().toUpperCase(),side:$('liveSide').value,
-  leverage:Number($('liveLeverage').value),margin:Number($('liveMargin').value),
-  entry:Number($('liveEntry').value),stopLoss:Number($('liveStop').value),takeProfit:Number($('liveTarget').value)};
- if(!body.symbol||!body.entry||!body.stopLoss||!body.takeProfit){alert('Parite, giriş, stop-loss ve take-profit zorunludur.');return}
- const sideOK=body.side==='LONG'?(body.stopLoss<body.entry&&body.entry<body.takeProfit):(body.takeProfit<body.entry&&body.entry<body.stopLoss);
- if(!sideOK){alert('Stop ve hedef fiyatları seçilen işlem yönüne uygun değil.');return}
- const summary='GERÇEK MEXC FUTURES EMRİ\n\n'+body.symbol+' · '+body.side+'\nTeminat: '+body.margin+' USDT · Kaldıraç: '+body.leverage+'x\nReferans giriş: '+body.entry+'\nStop-loss: '+body.stopLoss+'\nTake-profit: '+body.takeProfit+'\n\nPiyasa emri gönderilecek. Dolum fiyatı farklı olabilir.\n\nEmri gerçekten göndermek istiyor musun?';
- if(!confirm(summary))return;
- const btn=document.querySelector('button[onclick="placeLiveOrder()"]');if(btn)btn.disabled=true;
- $('liveTradeStatus').textContent='Emir isteği MEXC köprüsüne gönderiliyor…';
- try{
-  const r=await fetch('http://127.0.0.1:8765/order',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||('HTTP '+r.status));
-  const d=j.data||{};$('liveTradeStatus').textContent='EMİR KABUL EDİLDİ · '+body.symbol+' '+body.side+' · Emir ID: '+(d.order?.orderId||'alındı')+' · Hacim: '+d.volume;
-  alert('MEXC emir isteği kabul edildi.\nEmir ID: '+(d.order?.orderId||'bilinmiyor')+'\nDolum ve pozisyon durumunu MEXC hesabından doğrula.');
-  connectBridge();
- }catch(e){$('liveTradeStatus').textContent='Emir gönderilemedi: '+e.message;alert('Gerçek emir gönderilemedi: '+e.message)}
- finally{if(btn)btn.disabled=false}
-}
-async function connectBridge(){
- const token=$('bridgeToken').value.trim();
- const status=$('bridgeStatus');
- const btn=document.querySelector('button[onclick="connectBridge()"]');
- if(!token){status.textContent='Termux yerel tokenini gir.';return;}
- if(btn)btn.disabled=true;
- status.textContent='Termux sunucusuna baglaniliyor...';
- try{
-  const base='http://127.0.0.1:8765';
-  const h=await fetch(base+'/health',{headers:{Authorization:'Bearer '+token}});
-  if(!h.ok)throw Error('Termux sunucusu yanit vermedi: '+h.status);
-  async function read(path){
-   const r=await fetch(base+path,{headers:{Authorization:'Bearer '+token}});
-   const j=await r.json();
-   if(!r.ok||!j.ok)throw Error(j.error||('HTTP '+r.status));
-   return j.data;
-  }
-  const [a,p]=await Promise.all([read('/account'),read('/positions')]);
-  const assets=Array.isArray(a)?a:(Array.isArray(a?.data)?a.data:[]);
-  const positions=Array.isArray(p)?p:(Array.isArray(p?.data)?p.data:[]);
-  $('bridgeAssets').textContent=assets.length+' varlik kaydi';
-  $('bridgePositions').textContent=positions.length+' acik pozisyon';
-  $('bridgeDetail').textContent='MEXC salt okunur baglantisi kuruldu. Gercek emir: KAPALI.';
-  status.textContent='Baglanti basarili';
-  try{const st=await fetch(base+'/trade-status',{headers:{Authorization:'Bearer '+token}}).then(x=>x.json());$('liveTradeStatus').textContent=st.live_orders?'GERÇEK EMİR KAPISI AÇIK · Maks. 5 pozisyon · Onay zorunlu':'Gerçek emir kapısı KAPALI · Termux XTRA_LIVE_TRADING=1 gerektirir.';}catch(_){}
- }catch(e){
-  status.textContent='Baglanti hatasi: '+e.message;
-  $('bridgeDetail').textContent='Tokeni ve Termux sunucusunun calistigini kontrol et.';
- }finally{if(btn)btn.disabled=false;}
-}
-
-$('autoTradeToggle').disabled=true;$('autoTradeToggle').textContent='OTOMATİK İŞLEM: GÜVENLİK KİLİDİ';$('liveTradeStatus').textContent='Otomatik gerçek emirler TP/SL doğrulaması tamamlanana kadar kapalı.';
+// Local Termux bridge and direct-device order routes removed. Trading is cloud-only and remains disabled until the server-side MEXC engine is implemented and verified.
 async function loadCloudScanner(){
  try{
   const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/signals',{cache:'no-store'});
