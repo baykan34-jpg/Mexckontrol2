@@ -47,7 +47,7 @@ header{padding:17px 18px 14px;background:#080e18f2}
  <div class="hint">Gerçek emir gönderilmez. Seçtiğin giriş fiyatı, kaldıraç ve teminat kullanılır. Komisyon/funding şimdilik hesaba katılmaz.</div>
 </div>
 
-<div class="section"><h2>GERÇEK MEXC EMRİ</h2><span class="hint danger">Onay zorunlu · Maks. 3 pozisyon</span></div>
+<div class="section"><h2>GERÇEK MEXC EMRİ</h2><span class="hint danger">Onay zorunlu · Maks. 5 pozisyon</span></div>
 <div class="card" style="display:grid;gap:10px">
  <div class="hint" id="liveTradeStatus">Gerçek emir kapısı Termux tarafında varsayılan KAPALI. Açık değilse emir gönderilemez.</div>
  <div class="grid2">
@@ -188,7 +188,7 @@ async function connectBridge(){
   $('bridgePositions').textContent=positions.length+' acik pozisyon';
   $('bridgeDetail').textContent='MEXC salt okunur baglantisi kuruldu. Gercek emir: KAPALI.';
   status.textContent='Baglanti basarili';
-  try{const st=await fetch(base+'/trade-status',{headers:{Authorization:'Bearer '+token}}).then(x=>x.json());$('liveTradeStatus').textContent=st.live_orders?'GERÇEK EMİR KAPISI AÇIK · Maks. 3 pozisyon · Onay zorunlu':'Gerçek emir kapısı KAPALI · Termux XTRA_LIVE_TRADING=1 gerektirir.';}catch(_){}
+  try{const st=await fetch(base+'/trade-status',{headers:{Authorization:'Bearer '+token}}).then(x=>x.json());$('liveTradeStatus').textContent=st.live_orders?'GERÇEK EMİR KAPISI AÇIK · Maks. 5 pozisyon · Onay zorunlu':'Gerçek emir kapısı KAPALI · Termux XTRA_LIVE_TRADING=1 gerektirir.';}catch(_){}
  }catch(e){
   status.textContent='Baglanti hatasi: '+e.message;
   $('bridgeDetail').textContent='Tokeni ve Termux sunucusunun calistigini kontrol et.';
