@@ -13,7 +13,7 @@ LOCAL_TOKEN = os.environ.get("XTRA_LOCAL_TOKEN", "")
 ACCESS = os.environ.get("MEXC_ACCESS_KEY", "")
 SECRET = os.environ.get("MEXC_SECRET_KEY", "")
 LIVE_ENABLED = os.environ.get("XTRA_LIVE_TRADING", "0") == "1"
-MAX_POSITIONS = 3
+MAX_POSITIONS = 5
 MAX_LEVERAGE = 10
 MAX_MARGIN_USDT = 25.0
 class MexcError(Exception): pass
@@ -157,6 +157,6 @@ def main():
     if not ACCESS or not SECRET: raise SystemExit("MEXC_ACCESS_KEY ve MEXC_SECRET_KEY tanimlayin.")
     server=ThreadingHTTPServer((HOST,PORT),Handler)
     print("XTRA TRADE PRO bridge: http://%s:%s | live=%s"%(HOST,PORT,LIVE_ENABLED))
-    print("Gercek emir varsayilan KAPALI; Cross + Hedge; en fazla 3 pozisyon; emir onayi zorunlu.")
+    print("Gercek emir varsayilan KAPALI; Cross + Hedge; en fazla 5 pozisyon; emir onayi zorunlu.")
     server.serve_forever()
 if __name__=="__main__": main()
