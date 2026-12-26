@@ -456,6 +456,16 @@ def active_open_positions(positions):
             raise RuntimeError("POSITION_STATE_UNREADABLE")
     return active
 
+def validate_new_position_candidate(symbol, positions):
+    """Pure fail-closed gate: any same-symbol position blocks both LONG and SHORT."""
+    symbol=str(symbol or "").upper()
+    active=active_open_positions(positions)
+    if len(active)>=MAX_OPEN_POSITIONS:
+        return {"ok":False,"error":"MAX_5_POSITIONS_REACHED","open_positions":len(active)}
+    if any(str(p.get("symbol","")).upper()==symbol for p in active):
+        return {"ok":False,"error":"POSITION_ALREADY_OPEN_FOR_SYMBOL","open_positions":len(active)}
+    return {"ok":True,"open_positions":len(active)}
+
 def trade_preflight(body):
     """Validate a proposed first test without placing any order."""
     if not isinstance(body,dict): return {"ok":False,"error":"INVALID_BODY"}
@@ -474,9 +484,8 @@ def trade_preflight(body):
         positions=mexc_private_get("/api/v1/private/position/open_positions")
         stops=mexc_private_get("/api/v1/private/stoporder/open_orders")
         positions=active_open_positions(positions)
-        same=[p for p in positions if str(p.get("symbol","")).upper()==symbol]
-        if len(positions)>=MAX_OPEN_POSITIONS: return {"ok":False,"error":"MAX_5_POSITIONS_REACHED","open_positions":len(positions)}
-        if same: return {"ok":False,"error":"POSITION_ALREADY_OPEN_FOR_SYMBOL","open_positions":len(positions)}
+        position_gate=validate_new_position_candidate(symbol,positions)
+        if not position_gate.get("ok"): return position_gate
         usdt=[a for a in (assets or []) if str(a.get("currency","")).upper()=="USDT"]
         if not usdt: return {"ok":False,"error":"USDT_ASSET_NOT_FOUND"}
         sizing=mexc_contract_sizing(symbol,25,10)
