@@ -44,6 +44,10 @@ class TradeSafetyTests(unittest.TestCase):
         intent, _ = worker.create_trade_intent("BTC_USDT", "LONG", "test-key-state-0001")
         with self.assertRaisesRegex(ValueError, "INVALID_TRADE_STATE_TRANSITION"):
             worker.transition_trade_intent(intent["id"], "PROTECTED")
+        preflighted = worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
+        self.assertEqual(preflighted["status"], "PREFLIGHTED")
+        awaiting = worker.transition_trade_intent(intent["id"], "AWAITING_CONFIRMATION")
+        self.assertEqual(awaiting["status"], "AWAITING_CONFIRMATION")
         cancelled = worker.transition_trade_intent(intent["id"], "CANCELLED")
         self.assertEqual(cancelled["status"], "CANCELLED")
         with self.assertRaisesRegex(ValueError, "INVALID_TRADE_STATE_TRANSITION"):
@@ -54,6 +58,10 @@ class TradeSafetyTests(unittest.TestCase):
         payload=worker.build_position_tpsl_payload(p,95,110)
         self.assertEqual(payload["positionId"],123)
         self.assertEqual(payload["vol"],2)
+        self.assertEqual(payload["takeProfitOrderPrice"],110)
+        self.assertEqual(payload["stopLossOrderPrice"],95)
+        self.assertEqual(payload["takeProfitType"],0)
+        self.assertEqual(payload["stopLossType"],0)
         with self.assertRaisesRegex(ValueError,"LONG_TPSL_DIRECTION_INVALID"):
             worker.build_position_tpsl_payload(p,105,110)
 
