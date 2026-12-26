@@ -70,6 +70,8 @@ def public_contract(symbol):
     return d
 
 def place_user_order(body):
+    if isinstance(body, dict) and body.get("source") == "auto":
+        raise MexcError("Otomatik emirler TP/SL dogrulamasi ve bulut motoru tamamlanana kadar kilitli.")
     if not LIVE_ENABLED: raise MexcError("Gercek emir modu Termux'ta kapali. XTRA_LIVE_TRADING=1 olmadan emir gonderilmez.")
     if not isinstance(body,dict) or body.get("confirm") is not True: raise MexcError("Kullanici onayi bulunamadi.")
     symbol=str(body.get("symbol","")).upper()
