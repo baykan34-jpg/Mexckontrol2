@@ -126,14 +126,25 @@ def mexc_private_get(path, params=None):
     if not data.get("success"): raise RuntimeError("MEXC_API_REJECTED_"+str(data.get("code","unknown")))
     return data.get("data")
 def mexc_connection_probe():
+    configured=bool(os.environ.get("MEXC_ACCESS_KEY") and os.environ.get("MEXC_SECRET_KEY"))
+    if not configured:
+        return {"configured":False,"authenticated":False,"orders_enabled":False,"error":"MEXC_API_KEYS_MISSING"}
     try:
-        rows=mexc_private_get("/api/v1/private/account/assets")
-        usdt=next((x for x in (rows or []) if x.get("currency")=="USDT"),None)
-        return {"configured":True,"authenticated":True,"account_permission":True,"usdt_account_found":bool(usdt),"checked_at":datetime.now(timezone.utc).isoformat()}
+        assets=mexc_private_get("/api/v1/private/account/assets")
+        positions=mexc_private_get("/api/v1/private/position/open_positions")
+        stops=mexc_private_get("/api/v1/private/stoporder/open_orders")
+        return {
+            "configured":True,"authenticated":True,
+            "account_read":True,"positions_read":True,"tpsl_read":True,
+            "usdt_account_found":any(str(x.get("currency","")).upper()=="USDT" for x in (assets or [])),
+            "open_positions":len(positions or []),"open_tpsl_orders":len(stops or []),
+            "orders_enabled":False,
+            "checked_at":datetime.now(timezone.utc).isoformat()
+        }
     except Exception as e:
         msg=str(e)
         code=msg if msg.startswith("MEXC_") else "MEXC_CONNECTION_FAILED"
-        return {"configured":bool(os.environ.get("MEXC_ACCESS_KEY") and os.environ.get("MEXC_SECRET_KEY")),"authenticated":False,"account_permission":False,"error":code,"checked_at":datetime.now(timezone.utc).isoformat()}
+        return {"configured":True,"authenticated":False,"orders_enabled":False,"error":code,"checked_at":datetime.now(timezone.utc).isoformat()}
 
 class Handler(BaseHTTPRequestHandler):
     def send_json(self,obj):
