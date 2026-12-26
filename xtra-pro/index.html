@@ -151,12 +151,12 @@ $('tradeLeverage').addEventListener('change',updateTradePreview);$('tradeMargin'
 
 
 function toggleAutoTrading(){
- autoTrading=!autoTrading;
+ autoTrading=false;
  const b=$('autoTradeToggle');
- b.textContent='OTOMATİK İŞLEM: '+(autoTrading?'AÇIK':'KAPALI');
- b.style.background=autoTrading?'#124438':'#4b2029';
- b.style.borderColor=autoTrading?'#1a8b70':'#a53c50';
- $('liveTradeStatus').textContent=autoTrading?'Otomatik sinyal takibi açık. Gerçek emirler gönderilebilir.':'Otomatik işlem kapatıldı.';
+ b.textContent='OTOMATİK İŞLEM: KAPALI';
+ b.style.background='#4b2029';
+ b.style.borderColor='#a53c50';
+ $('liveTradeStatus').textContent=autoTrading?'Otomatik emirler güvenlik doğrulaması tamamlanana kadar kilitli.':'Otomatik işlem güvenlik nedeniyle kapalı.';
 }
 function atrValue(x){
  const h=x.highs||[],l=x.lows||[],c=x.closes||[];
@@ -244,5 +244,6 @@ async function connectBridge(){
  }finally{if(btn)btn.disabled=false;}
 }
 
+$('autoTradeToggle').disabled=true;$('autoTradeToggle').textContent='OTOMATİK İŞLEM: GÜVENLİK KİLİDİ';$('liveTradeStatus').textContent='Otomatik gerçek emirler TP/SL doğrulaması tamamlanana kadar kapalı.';
 scan();setInterval(scan,90000);
 </script></body></html>
