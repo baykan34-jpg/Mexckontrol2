@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""XTRA TRADE PRO cloud market scanner. Public market data only; no order routes."""
+"""XTRA TRADE PRO manual-trading assistant. Scans markets; never submits orders."""
 import json, os, threading, time, urllib.request, urllib.parse, math, sqlite3, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timezone
@@ -130,21 +130,6 @@ def mexc_private_get(path, params=None):
     with urllib.request.urlopen(req,timeout=12) as r: data=json.loads(r.read().decode())
     if not data.get("success"): raise RuntimeError("MEXC_API_REJECTED_"+str(data.get("code","unknown")))
     return data.get("data")
-def mexc_private_post(path, payload):
-    """Signed MEXC Futures POST; kept separate from public routes."""
-    key=os.environ.get("MEXC_ACCESS_KEY","").strip()
-    secret=os.environ.get("MEXC_SECRET_KEY","").strip()
-    if not key or not secret: raise RuntimeError("MEXC_API_KEYS_MISSING")
-    body=json.dumps(payload,separators=(",",":"),ensure_ascii=False)
-    ts=str(int(time.time()*1000))
-    sig=hmac.new(secret.encode(),(key+ts+body).encode(),hashlib.sha256).hexdigest()
-    req=urllib.request.Request("https://api.mexc.com"+path,data=body.encode(),method="POST",
-        headers={"ApiKey":key,"Request-Time":ts,"Signature":sig,"Recv-Window":"10000",
-                 "Content-Type":"application/json","User-Agent":"XTRA-TRADE-PRO/1.0","Accept":"application/json"})
-    with urllib.request.urlopen(req,timeout=12) as r: data=json.loads(r.read().decode())
-    if not data.get("success"): raise RuntimeError("MEXC_API_REJECTED_"+str(data.get("code","unknown")))
-    return data.get("data")
-
 def mexc_contract_sizing(symbol, margin_usdt=25, leverage=10):
     """Read-only contract validation and conservative market-order volume estimate."""
     from decimal import Decimal, ROUND_DOWN
@@ -250,10 +235,9 @@ def create_trade_intent(symbol,side,idempotency_key,stop_loss=None,take_profit=N
 
 TRADE_TRANSITIONS={
     "AWAITING_CONFIRMATION":{"PREFLIGHTED","CANCELLED"},
-    "PREFLIGHTED":{"AWAITING_CONFIRMATION","SUBMITTING","FAILED","CANCELLED"},
-    "SUBMITTING":{"FILLED","FAILED"},
-    "FILLED":{"PROTECTED","FAILED"},
-    "PROTECTED":set(),"FAILED":set(),"CANCELLED":set()
+    "PREFLIGHTED":{"AWAITING_CONFIRMATION","CANCELLED"},
+    "SUBMITTING":set(),"FILLED":set(),"PROTECTED":set(),
+    "FAILED":set(),"CANCELLED":set()
 }
 
 def transition_trade_intent(intent_id,new_status,*,error_code=None,order_id=None,position_id=None,entry_price=None):
@@ -385,66 +369,6 @@ def verify_position_tpsl(position, stop_loss, take_profit):
     return {"verified":False,"position_id":pid,"status":assessment.get("status","TP_SL_NOT_VERIFIED"),
             "active_candidates":assessment.get("active_tpsl_orders",0)}
 
-def execute_confirmed_trade(intent_id, confirmation_id):
-    """Live executor. Requires global kill switch and an explicit per-intent confirmation."""
-    if not confirmation_id or len(str(confirmation_id))<16:
-        raise ValueError("EXPLICIT_CONFIRMATION_REQUIRED")
-    if not get_live_order_switch():
-        raise RuntimeError("LIVE_ORDERS_KILL_SWITCH_OFF")
-    with DB_LOCK, db_connect() as con:
-        row=con.execute("SELECT * FROM trade_intents WHERE id=?",(str(intent_id),)).fetchone()
-        if not row: raise ValueError("TRADE_INTENT_NOT_FOUND")
-        intent=dict(row)
-    if intent["status"]!="PREFLIGHTED":
-        raise ValueError("TRADE_NOT_PREFLIGHTED")
-    if not intent.get("stop_loss") or not intent.get("take_profit"):
-        raise ValueError("TP_SL_REQUIRED")
-    sizing=mexc_contract_sizing(intent["symbol"],25,10)
-    side=1 if intent["side"]=="LONG" else 3
-    payload={"symbol":intent["symbol"],"price":0,"vol":sizing["volume"],
-             "leverage":10,"side":side,"type":5,"openType":2,
-             "externalOid":intent["external_oid"],"positionMode":configured_position_mode()}
-    transition_trade_intent(intent_id,"SUBMITTING")
-    try:
-        try:
-            response=mexc_private_post("/api/v1/private/order/create",payload)
-            order_id=str((response or {}).get("orderId") or "")
-        except Exception:
-            # A timeout may still have placed the order. Reconcile by unique externalOid; never blindly resubmit.
-            found=mexc_order_by_external_oid(intent["symbol"],intent["external_oid"])
-            order_id=str((found or {}).get("orderId") or "")
-            if not order_id: raise RuntimeError("ORDER_SUBMISSION_UNCERTAIN_MANUAL_RECONCILIATION_REQUIRED")
-        if not order_id: raise RuntimeError("MEXC_ORDER_ID_MISSING")
-        order=None
-        for _ in range(12):
-            order=mexc_private_get("/api/v1/private/order/get/"+urllib.parse.quote(order_id,safe=""))
-            if isinstance(order,dict) and int(order.get("state",0)) in (3,4,5): break
-            time.sleep(1)
-        if not isinstance(order,dict) or int(order.get("state",0))!=3:
-            raise RuntimeError("ORDER_NOT_CONFIRMED_FILLED")
-        position=find_position_for_fill(intent["symbol"],intent["side"],order)
-        if not position: raise RuntimeError("FILLED_ORDER_POSITION_NOT_UNIQUELY_IDENTIFIED")
-        tp_payload=build_position_tpsl_payload(position,intent["stop_loss"],intent["take_profit"])
-        tp_result=mexc_private_post("/api/v1/private/stoporder/place",tp_payload)
-        if isinstance(tp_result,list):
-            if not tp_result or any(int(x.get("errorCode",0))!=0 for x in tp_result if isinstance(x,dict)):
-                raise RuntimeError("MEXC_TPSL_REJECTED")
-        verify=verify_position_tpsl(position,intent["stop_loss"],intent["take_profit"])
-        if not verify.get("verified"):
-            raise RuntimeError("POSITION_TPSL_NOT_VERIFIED_MANUAL_INTERVENTION_REQUIRED")
-        transition_trade_intent(intent_id,"FILLED",order_id=order_id,position_id=str(position["positionId"]),entry_price=float(order.get("dealAvgPrice") or 0))
-        result=transition_trade_intent(intent_id,"PROTECTED")
-        return {"ok":True,"status":"PROTECTED","intent":result,"order_id":order_id,"position_id":str(position["positionId"]),"entry_price":order.get("dealAvgPrice"),"volume":order.get("dealVol"),"tpsl":verify}
-    except Exception as exc:
-        # Any uncertainty after submission is a hard stop. Never retry or open another position
-        # until the account is reconciled by an operator.
-        disable_live_orders("EXECUTION_FAILURE_REQUIRES_RECONCILIATION")
-        try:
-            transition_trade_intent(intent_id,"FAILED",error_code=str(exc)[:120],order_id=locals().get("order_id"))
-        except Exception:
-            pass
-        raise
-
 def active_open_positions(positions):
     """Only count genuinely open positions; never treat closed/zero-volume rows as live."""
     active=[]
@@ -467,7 +391,7 @@ def validate_new_position_candidate(symbol, positions):
     return {"ok":True,"open_positions":len(active)}
 
 def trade_preflight(body):
-    """Validate a proposed first test without placing any order."""
+    """Validate a proposed manual trade; read-only checks only, no order submission."""
     if not isinstance(body,dict): return {"ok":False,"error":"INVALID_BODY"}
     symbol=str(body.get("symbol","")).upper()
     side=str(body.get("side","")).upper()
@@ -497,7 +421,7 @@ def trade_preflight(body):
                 "symbol":symbol,"side":side,"margin_usdt":25,"leverage":10,
                 "open_type":"CROSS","position_mode":position_mode,"sizing":sizing,
                 "open_positions":len(positions),"open_tpsl_orders":len(stops or []),
-                "account_authenticated":True,"note":"Read-only sizing preflight; no order was sent."}
+                "account_authenticated":True,"note":"Manual mode: read-only sizing preflight; open/close orders only in the MEXC app."}
     except Exception as e:
         msg=str(e)
         return {"ok":False,"error":msg if msg.startswith("MEXC_") else "MEXC_PREFLIGHT_FAILED"}
@@ -554,7 +478,7 @@ class Handler(BaseHTTPRequestHandler):
                 intent=transition_trade_intent(intent["id"],"PREFLIGHTED")
             self.send_json({"ok":True,"intent":intent,"created":created,
                 "orders_enabled":False,"order_sent":False,
-                "message":"Ön kontrol tamamlandı. Canlı emir kilidi kapalı; emir gönderilmedi."})
+                "message":"Manuel işlem modu: ön kontrol tamamlandı. Bot emir göndermez; işlemi MEXC uygulamasından sen açarsın."})
         except Exception as e:
             self.send_json({"ok":False,"orders_enabled":False,"order_sent":False,"error":str(e)[:120]})
     def do_GET(self):
@@ -611,5 +535,5 @@ if __name__=="__main__":
     disable_live_orders("LIVE_EXECUTION_NOT_IMPLEMENTED")
 
     threading.Thread(target=scan_loop,daemon=True).start()
-    print("XTRA cloud scanner started; real orders disabled",flush=True)
+    print("XTRA manual-only scanner started; exchange order submission is not installed",flush=True)
     ThreadingHTTPServer(("0.0.0.0",PORT),Handler).serve_forever()
