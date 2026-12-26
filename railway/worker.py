@@ -181,6 +181,57 @@ def mexc_contract_sizing(symbol, margin_usdt=25, leverage=10):
             "price_scale":int(item.get("priceScale",0)),"vol_scale":int(item.get("volScale",0)),
             "max_leverage":max_lev,"contract_state":int(item.get("state",0))}
 
+def mexc_order_by_external_oid(symbol, external_oid):
+    """Read-only reconciliation lookup after an uncertain order response."""
+    if not symbol.endswith("_USDT") or not external_oid or len(external_oid)>64:
+        raise ValueError("INVALID_ORDER_LOOKUP")
+    return mexc_private_get("/api/v1/private/order/external/"+urllib.parse.quote(symbol,safe="_")+"/"+urllib.parse.quote(external_oid,safe=""))
+
+def find_position_for_fill(symbol, side, order):
+    """Match a filled open order to exactly one live position."""
+    if not isinstance(order,dict) or int(order.get("state",0))!=3:
+        return None
+    if float(order.get("dealVol") or 0)<=0 or float(order.get("dealAvgPrice") or 0)<=0:
+        return None
+    positions=mexc_private_get("/api/v1/private/position/open_positions") or []
+    want_type=1 if side=="LONG" else 2
+    order_pid=str(order.get("positionId") or "")
+    matches=[p for p in positions if str(p.get("symbol","")).upper()==symbol
+             and int(p.get("positionType",0))==want_type
+             and int(p.get("state",1))==1
+             and (not order_pid or str(p.get("positionId"))==order_pid)]
+    if len(matches)!=1: return None
+    p=matches[0]
+    if float(p.get("holdVol") or 0)<=0: return None
+    return p
+
+def build_position_tpsl_payload(position, stop_loss, take_profit):
+    """Build-only: validates direction and binds protection to a specific position."""
+    if not isinstance(position,dict): raise ValueError("POSITION_REQUIRED")
+    pid=int(position.get("positionId") or 0); vol=float(position.get("holdVol") or 0)
+    if pid<=0 or vol<=0: raise ValueError("INVALID_POSITION")
+    entry=float(position.get("holdAvgPrice") or 0); sl=float(stop_loss); tp=float(take_profit)
+    ptype=int(position.get("positionType") or 0)
+    if entry<=0 or sl<=0 or tp<=0 or ptype not in (1,2): raise ValueError("INVALID_TPSL_LEVELS")
+    if ptype==1 and not (sl<entry<tp): raise ValueError("LONG_TPSL_DIRECTION_INVALID")
+    if ptype==2 and not (tp<entry<sl): raise ValueError("SHORT_TPSL_DIRECTION_INVALID")
+    return {"positionId":pid,"vol":vol,"lossTrend":2,"profitTrend":2,
+            "stopLossPrice":sl,"takeProfitPrice":tp,"volType":2,
+            "takeProfitType":0,"stopLossType":0,"takeProfitReverse":2,
+            "stopLossReverse":2,"priceProtect":1}
+
+def verify_position_tpsl(position, stop_loss, take_profit):
+    """Read-only verification of active TP and SL for the exact position."""
+    pid=str(position.get("positionId") or ""); symbol=str(position.get("symbol") or "")
+    want_type=int(position.get("positionType") or 0)
+    rows=mexc_private_get("/api/v1/private/stoporder/open_orders",{"symbol":symbol}) or []
+    matches=[x for x in rows if str(x.get("positionId"))==pid and int(x.get("state",0))==1
+             and int(x.get("volType",0))==2 and int(x.get("positionType",0))==want_type]
+    for x in matches:
+        if abs(float(x.get("stopLossPrice") or 0)-float(stop_loss))<1e-10 and abs(float(x.get("takeProfitPrice") or 0)-float(take_profit))<1e-10:
+            return {"verified":True,"position_id":pid,"tpsl_id":str(x.get("id")),"volume":x.get("vol")}
+    return {"verified":False,"position_id":pid,"active_candidates":len(matches)}
+
 def trade_preflight(body):
     """Validate a proposed first test without placing any order."""
     if not isinstance(body,dict): return {"ok":False,"error":"INVALID_BODY"}
