@@ -352,7 +352,12 @@ def assess_position_tpsl(position, stop_orders):
             sl=float(order.get("stopLossPrice") or 0)
             tp=float(order.get("takeProfitPrice") or 0)
             vol=float(order.get("vol") or 0)
-            actual=float(order.get("realityVol") or vol)
+            # MEXC documents realityVol as the actual placed quantity.
+            # Missing/zero values are unknown, never silently treated as full coverage.
+            raw_actual=order.get("realityVol")
+            if raw_actual is None:
+                continue
+            actual=float(raw_actual)
             if sl<=0 or tp<=0 or vol<=0 or actual<=0:
                 continue
             tolerance=max(1e-9,hold*1e-8)
