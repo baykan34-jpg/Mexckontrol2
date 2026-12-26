@@ -29,6 +29,25 @@ class TradeSafetyTests(unittest.TestCase):
         self.assertEqual(len(active),1)
         self.assertEqual(active[0]["symbol"],"BTC_USDT")
 
+    def test_any_same_symbol_position_blocks_opposite_direction(self):
+        rows=[{"symbol":"BTC_USDT","state":1,"holdVol":1,"positionType":1}]
+        result=worker.validate_new_position_candidate("BTC_USDT",rows)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"],"POSITION_ALREADY_OPEN_FOR_SYMBOL")
+
+    def test_fifth_open_position_blocks_new_trade(self):
+        rows=[{"symbol":f"COIN{i}_USDT","state":1,"holdVol":1} for i in range(5)]
+        result=worker.validate_new_position_candidate("NEW_USDT",rows)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"],"MAX_5_POSITIONS_REACHED")
+
+    def test_closed_and_zero_volume_positions_do_not_block_candidate(self):
+        rows=[{"symbol":"BTC_USDT","state":3,"holdVol":1},
+              {"symbol":"ETH_USDT","state":1,"holdVol":0}]
+        result=worker.validate_new_position_candidate("BTC_USDT",rows)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["open_positions"],0)
+
     def test_position_mode_must_be_explicit(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             with self.assertRaisesRegex(RuntimeError, "MEXC_POSITION_MODE_NOT_CONFIGURED"):
