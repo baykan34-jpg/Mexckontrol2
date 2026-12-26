@@ -1,0 +1,52 @@
+import importlib.util
+import os
+import tempfile
+import unittest
+
+SPEC = importlib.util.spec_from_file_location("xtra_worker", os.path.join(os.path.dirname(__file__), "..", "railway", "worker.py"))
+worker = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(worker)
+
+class TradeSafetyTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        worker.DATA_DIR = self.tmp.name
+        worker.DB_PATH = os.path.join(self.tmp.name, "test.sqlite3")
+        worker.init_trade_db()
+        worker.disable_live_orders("TEST")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_live_switch_fails_closed(self):
+        self.assertFalse(worker.get_live_order_switch())
+
+    def test_intent_is_durable_and_idempotent(self):
+        first, created = worker.create_trade_intent("BTC_USDT", "LONG", "test-key-00000001", 60000, 62000)
+        again, created_again = worker.create_trade_intent("BTC_USDT", "LONG", "test-key-00000001", 60000, 62000)
+        self.assertTrue(created)
+        self.assertFalse(created_again)
+        self.assertEqual(first["id"], again["id"])
+        self.assertEqual(first["external_oid"], again["external_oid"])
+        self.assertEqual(first["status"], "AWAITING_CONFIRMATION")
+
+    def test_idempotency_key_cannot_change_trade(self):
+        worker.create_trade_intent("BTC_USDT", "LONG", "test-key-00000002")
+        with self.assertRaisesRegex(ValueError, "IDEMPOTENCY_KEY_REUSED"):
+            worker.create_trade_intent("ETH_USDT", "SHORT", "test-key-00000002")
+
+    def test_fixed_risk_limits_are_enforced_by_database(self):
+        intent, _ = worker.create_trade_intent("ETH_USDT", "SHORT", "test-key-00000003")
+        self.assertEqual(intent["margin_usdt"], 25)
+        self.assertEqual(intent["leverage"], 10)
+
+    def test_tpsl_payload_is_bound_to_position(self):
+        p={"positionId":123,"holdVol":2,"holdAvgPrice":100,"positionType":1}
+        payload=worker.build_position_tpsl_payload(p,95,110)
+        self.assertEqual(payload["positionId"],123)
+        self.assertEqual(payload["vol"],2)
+        with self.assertRaisesRegex(ValueError,"LONG_TPSL_DIRECTION_INVALID"):
+            worker.build_position_tpsl_payload(p,105,110)
+
+if __name__ == "__main__":
+    unittest.main()
