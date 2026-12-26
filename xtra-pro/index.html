@@ -24,6 +24,7 @@ body{background:#080f1a;padding-bottom:88px;padding-top:env(safe-area-inset-top)
 <div class="section"><h2>Piyasa özeti</h2><span class="hint" id="updated">Başlatılıyor…</span></div>
 <div class="stats"><div class="stat"><strong id="nLong" style="color:var(--green)">0</strong><span>LONG fırsatı</span></div><div class="stat"><strong id="nShort" style="color:var(--red)">0</strong><span>SHORT fırsatı</span></div><div class="stat"><strong id="nScan">0</strong><span>Taranan parite</span></div></div>
 <div class="card" id="cloudPanel" style="margin-top:10px"><div class="qhead"><b>BULUT TARAMASI</b><span id="cloudState">Bağlanıyor…</span></div><div class="meta" id="cloudSummary">Sunucu arka planda MEXC + Binance vadeli piyasalarını tarıyor.</div><div class="meta" id="cloudLeaders" style="margin-top:6px"></div></div>
+<div class="card" style="margin-top:10px"><b>Güvenli bulut erişimi</b><div class="meta">Sunucu erişim anahtarını buraya gir. Bu anahtar MEXC API anahtarından farklıdır.</div><input id="appToken" class="trade-input" type="password" autocomplete="off" placeholder="Bulut erişim anahtarı"><button style="margin-top:8px" onclick="saveAppToken()">Bağlantı anahtarını kaydet</button><div class="meta" id="appTokenState">Anahtar bu cihazda saklanır.</div></div>
 <div class="section" id="signals-heading"><h2>Sinyaller</h2><span class="hint" id="listCaption">İki borsada aynı yönde oluşan ortak sinyaller</span><div class="toolbar"><button onclick="scan()">↻ Tara</button></div></div>
 <div class="tabs"><button class="tab active" data-mode="common">Ortak sinyaller</button><button class="tab" data-mode="binance">Binance</button><button class="tab" data-mode="mexc">MEXC</button><button class="tab" data-mode="long">LONG 20</button><button class="tab" data-mode="short">SHORT 20</button></div>
 <div id="signals" class="list"><div class="empty">Piyasa taraması hazırlanıyor…</div></div>
@@ -131,11 +132,14 @@ $('tradeLeverage').addEventListener('change',updateTradePreview);$('tradeMargin'
 
 
 // Local Termux bridge and direct-device order routes removed. Trading is cloud-only and remains disabled until the server-side MEXC engine is implemented and verified.
+function getAppToken(){return localStorage.getItem('xtraAppToken')||''}
+function saveAppToken(){const v=$('appToken').value.trim();if(v.length<32){alert('Geçerli bulut erişim anahtarını gir.');return}localStorage.setItem('xtraAppToken',v);$('appTokenState').textContent='Anahtar bu cihazda kaydedildi.';loadMexcAccountStatus()}
+$('appToken').value=getAppToken();
 async function loadMexcAccountStatus(){
  const el=$('cloudTradeStatus'),engine=$('cloudTradeEngine');
  if(!el||!engine)return;
  try{
-  const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/mexc/connection',{cache:'no-store'});
+  const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/mexc/connection',{cache:'no-store',headers:{'X-XTRA-Token':getAppToken()}});
   const j=await r.json();
   if(j.authenticated){
    engine.textContent='API bağlantısı doğrulandı';
