@@ -95,17 +95,10 @@ class TradeSafetyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "INVALID_TRADE_STATE_TRANSITION"):
             worker.transition_trade_intent(intent["id"], "SUBMITTING")
 
-    def test_live_executor_stays_locked_by_default(self):
-        intent, _ = worker.create_trade_intent("BTC_USDT", "LONG", "test-live-lock-00001", 90, 110)
-        worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
-        with self.assertRaisesRegex(RuntimeError, "LIVE_ORDERS_KILL_SWITCH_OFF"):
-            worker.execute_confirmed_trade(intent["id"], "confirm-token-12345678")
-
-    def test_live_executor_requires_explicit_confirmation(self):
-        intent, _ = worker.create_trade_intent("BTC_USDT", "LONG", "test-live-confirm-01", 90, 110)
-        worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
-        with self.assertRaisesRegex(ValueError, "EXPLICIT_CONFIRMATION_REQUIRED"):
-            worker.execute_confirmed_trade(intent["id"], "")
+    def test_manual_only_build_contains_no_exchange_order_submitter(self):
+        self.assertFalse(hasattr(worker, "mexc_private_post"))
+        self.assertFalse(hasattr(worker, "execute_confirmed_trade"))
+        self.assertFalse(worker.get_live_order_switch())
 
     def test_tpsl_payload_is_bound_to_position(self):
         p={"positionId":123,"holdVol":2,"holdAvgPrice":100,"positionType":1}
@@ -166,27 +159,6 @@ class TradeSafetyTests(unittest.TestCase):
         result=worker.assess_position_tpsl(position,[sl_only,tp_only])
         self.assertFalse(result["verified"])
 
-    def test_uncertain_submission_disables_live_trading(self):
-        intent, _ = worker.create_trade_intent("BTC_USDT", "LONG", "test-uncertain-order-01", 90, 110)
-        worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
-        with worker.DB_LOCK, worker.db_connect() as con:
-            con.execute("UPDATE system_controls SET value='1' WHERE key='live_orders_enabled'")
-        original_sizing = worker.mexc_contract_sizing
-        original_post = worker.mexc_private_post
-        original_lookup = worker.mexc_order_by_external_oid
-        try:
-            os.environ["MEXC_POSITION_MODE"]="1"
-            worker.mexc_contract_sizing = lambda *a, **k: {"volume": "1"}
-            worker.mexc_private_post = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("network timeout"))
-            worker.mexc_order_by_external_oid = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("lookup unavailable"))
-            with self.assertRaisesRegex(RuntimeError, "lookup unavailable"):
-                worker.execute_confirmed_trade(intent["id"], "confirm-token-12345678")
-        finally:
-            worker.mexc_contract_sizing = original_sizing
-            worker.mexc_private_post = original_post
-            worker.mexc_order_by_external_oid = original_lookup
-        self.assertFalse(worker.get_live_order_switch())
-        self.assertEqual(worker.list_trade_intents(1)[0]["status"], "FAILED")
 
 if __name__ == "__main__":
     unittest.main()
