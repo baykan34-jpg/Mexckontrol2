@@ -28,6 +28,18 @@ class TradeSafetyTests(unittest.TestCase):
         self.assertEqual(len(active),1)
         self.assertEqual(active[0]["symbol"],"BTC_USDT")
 
+    def test_position_mode_must_be_explicit(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "MEXC_POSITION_MODE_NOT_CONFIGURED"):
+                worker.configured_position_mode()
+        with unittest.mock.patch.dict(os.environ, {"MEXC_POSITION_MODE":"1"}):
+            self.assertEqual(worker.configured_position_mode(), 1)
+        with unittest.mock.patch.dict(os.environ, {"MEXC_POSITION_MODE":"2"}):
+            self.assertEqual(worker.configured_position_mode(), 2)
+        with unittest.mock.patch.dict(os.environ, {"MEXC_POSITION_MODE":"3"}):
+            with self.assertRaisesRegex(RuntimeError, "MEXC_POSITION_MODE_NOT_CONFIGURED"):
+                worker.configured_position_mode()
+
     def test_live_switch_fails_closed(self):
         self.assertFalse(worker.get_live_order_switch())
 
