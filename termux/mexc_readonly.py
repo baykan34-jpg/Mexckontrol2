@@ -89,13 +89,17 @@ def place_user_order(body):
     orders=records(open_orders_snapshot())
     opening=[o for o in orders if int(o.get("side",0) or 0) in (1,3)]
     if len(active)+len(opening)>=MAX_POSITIONS: raise MexcError("3 pozisyon/emir siniri dolu. Once birini kapat.")
-    if any(p.get("symbol")==symbol for p in active) or any(o.get("symbol")==symbol for o in opening):
-        raise MexcError("Bu coin icin zaten acik pozisyon veya bekleyen acilis emri var.")
+    desired_position_type = 1 if side == "LONG" else 2
+    if any(p.get("symbol")==symbol and int(p.get("positionType",0) or 0)==desired_position_type for p in active):
+        raise MexcError("Bu coin ve yon icin zaten acik pozisyon var.")
+    if any(o.get("symbol")==symbol and int(o.get("side",0) or 0)==(1 if side=="LONG" else 3) for o in opening):
+        raise MexcError("Bu coin ve yon icin bekleyen acilis emri var.")
     c=public_contract(symbol)
     if c.get("apiAllowed") is not True or int(c.get("state",0) or 0)!=0: raise MexcError("Bu kontrat API islemi icin uygun degil.")
     if leverage<int(c.get("minLeverage",1)) or leverage>min(int(c.get("maxLeverage",MAX_LEVERAGE)),MAX_LEVERAGE):
         raise MexcError("Bu kontratin kaldirac siniri disinda.")
-    if int(c.get("positionOpenType",3) or 3) not in (1,3): raise MexcError("Isolated margin bu kontratta desteklenmiyor.")
+    # User screenshot confirms Cross margin + Hedge position mode.
+    if int(c.get("positionOpenType",3) or 3) not in (2,3): raise MexcError("Bu kontrat Cross margin desteklemiyor; emir guvenlik icin reddedildi.")
     size=float(c.get("contractSize",0)); step=float(c.get("volUnit",0)); minvol=float(c.get("minVol",0))
     if size<=0 or step<=0: raise MexcError("Kontrat miktar kurallari okunamadi.")
     raw=(margin*leverage)/(entry*size)
@@ -104,7 +108,7 @@ def place_user_order(body):
     # Market order; entry is used for conservative quantity sizing and SL/TP validation.
     oid="XTRA"+uuid.uuid4().hex[:24]
     params={"symbol":symbol,"price":str(entry),"vol":str(vol),"leverage":leverage,
-            "side":1 if side=="LONG" else 3,"type":5,"openType":1,
+            "side":1 if side=="LONG" else 3,"type":5,"openType":2,
             "externalOid":oid,"stopLossPrice":str(sl),"takeProfitPrice":str(tp),
             "lossTrend":1,"profitTrend":1,"positionMode":1}
     result=signed_request("POST","/api/v1/private/order/create",params)
@@ -153,6 +157,6 @@ def main():
     if not ACCESS or not SECRET: raise SystemExit("MEXC_ACCESS_KEY ve MEXC_SECRET_KEY tanimlayin.")
     server=ThreadingHTTPServer((HOST,PORT),Handler)
     print("XTRA TRADE PRO bridge: http://%s:%s | live=%s"%(HOST,PORT,LIVE_ENABLED))
-    print("Gercek emir varsayilan KAPALI; en fazla 3 pozisyon; emir onayi zorunlu.")
+    print("Gercek emir varsayilan KAPALI; Cross + Hedge; en fazla 3 pozisyon; emir onayi zorunlu.")
     server.serve_forever()
 if __name__=="__main__": main()
