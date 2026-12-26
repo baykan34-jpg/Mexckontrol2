@@ -58,7 +58,7 @@ def signal_from_closes(symbol, closes, price, change, volume):
     return {"symbol":symbol,"side":side,"score":abs(score),"price":price,"change24h":change,"rsi":round(rv,2) if rv is not None else None,"ema20":e20,"ema50":e50,"macd":mv,"volume24h":volume}
 
 def scan_mexc():
-    raw=get_json("https://contract.mexc.com/api/v1/contract/ticker")
+    raw=get_json("https://api.mexc.com/api/v1/contract/ticker")
     rows=raw.get("data") or []
     rows=[x for x in rows if x.get("symbol","").endswith("_USDT")]
     rows.sort(key=lambda x:float(x.get("amount24") or 0),reverse=True)
