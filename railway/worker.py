@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """XTRA TRADE PRO cloud market scanner. Public market data only; no order routes."""
-import json, os, threading, time, urllib.request, urllib.parse, math
+import json, os, threading, time, urllib.request, urllib.parse, math, sqlite3, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timezone
 
@@ -181,6 +181,71 @@ def mexc_contract_sizing(symbol, margin_usdt=25, leverage=10):
             "price_scale":int(item.get("priceScale",0)),"vol_scale":int(item.get("volScale",0)),
             "max_leverage":max_lev,"contract_state":int(item.get("state",0))}
 
+# Durable order-intent journal. It records intent only; it never submits orders.
+DATA_DIR=os.environ.get("XTRA_DATA_DIR","/data")
+DB_PATH=os.path.join(DATA_DIR,"xtra_trades.sqlite3")
+DB_LOCK=threading.RLock()
+MAX_MARGIN_USDT=25.0
+MAX_LEVERAGE=10
+MAX_OPEN_POSITIONS=5
+
+def db_connect():
+    os.makedirs(DATA_DIR,exist_ok=True)
+    con=sqlite3.connect(DB_PATH,timeout=10)
+    con.row_factory=sqlite3.Row
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=FULL")
+    return con
+
+def init_trade_db():
+    with DB_LOCK, db_connect() as con:
+        con.execute("""CREATE TABLE IF NOT EXISTS trade_intents(
+            id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE,
+            symbol TEXT NOT NULL, side TEXT NOT NULL,
+            margin_usdt REAL NOT NULL CHECK(margin_usdt=25),
+            leverage INTEGER NOT NULL CHECK(leverage=10),
+            status TEXT NOT NULL CHECK(status IN
+              ('PREFLIGHTED','AWAITING_CONFIRMATION','SUBMITTING','FILLED','PROTECTED','FAILED','CANCELLED')),
+            external_oid TEXT UNIQUE, order_id TEXT, position_id TEXT,
+            entry_price REAL, stop_loss REAL, take_profit REAL,
+            error_code TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+        con.execute("""CREATE TABLE IF NOT EXISTS system_controls(
+            key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+        con.execute("INSERT OR IGNORE INTO system_controls(key,value,updated_at) VALUES('live_orders_enabled','0',?)",
+                    (datetime.now(timezone.utc).isoformat(),))
+
+def create_trade_intent(symbol,side,idempotency_key,stop_loss=None,take_profit=None):
+    symbol=str(symbol).upper(); side=str(side).upper(); idem=str(idempotency_key).strip()
+    if not symbol.endswith("_USDT") or not symbol.replace("_","").isalnum() or len(symbol)>40:
+        raise ValueError("INVALID_MEXC_CONTRACT")
+    if side not in ("LONG","SHORT"): raise ValueError("INVALID_SIDE")
+    if len(idem)<12 or len(idem)>100: raise ValueError("IDEMPOTENCY_KEY_REQUIRED")
+    now=datetime.now(timezone.utc).isoformat()
+    intent_id=str(uuid.uuid4()); external_oid="XTRA"+uuid.uuid4().hex[:28]
+    with DB_LOCK, db_connect() as con:
+        existing=con.execute("SELECT * FROM trade_intents WHERE idempotency_key=?",(idem,)).fetchone()
+        if existing:
+            if existing["symbol"]!=symbol or existing["side"]!=side:
+                raise ValueError("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_TRADE")
+            return dict(existing),False
+        con.execute("""INSERT INTO trade_intents
+            (id,idempotency_key,symbol,side,margin_usdt,leverage,status,external_oid,stop_loss,take_profit,created_at,updated_at)
+            VALUES(?,?,?,?,25,10,'AWAITING_CONFIRMATION',?,?,?,?,?)""",
+            (intent_id,idem,symbol,side,external_oid,stop_loss,take_profit,now,now))
+        row=con.execute("SELECT * FROM trade_intents WHERE id=?",(intent_id,)).fetchone()
+        return dict(row),True
+
+def get_live_order_switch():
+    with DB_LOCK, db_connect() as con:
+        row=con.execute("SELECT value FROM system_controls WHERE key='live_orders_enabled'").fetchone()
+        return bool(row and row["value"]=="1")
+
+def disable_live_orders(reason="MANUAL_OR_SAFETY_STOP"):
+    now=datetime.now(timezone.utc).isoformat()
+    with DB_LOCK, db_connect() as con:
+        con.execute("INSERT INTO system_controls(key,value,updated_at) VALUES('live_orders_enabled','0',?) ON CONFLICT(key) DO UPDATE SET value='0',updated_at=excluded.updated_at",(now,))
+        con.execute("INSERT OR IGNORE INTO system_controls(key,value,updated_at) VALUES('last_kill_reason',?,?)",(str(reason)[:120],now))
+
 def mexc_order_by_external_oid(symbol, external_oid):
     """Read-only reconciliation lookup after an uncertain order response."""
     if not symbol.endswith("_USDT") or not external_oid or len(external_oid)>64:
@@ -320,6 +385,9 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,fmt,*args): print("[http] "+(fmt%args),flush=True)
 
 if __name__=="__main__":
+    init_trade_db()
+    disable_live_orders("LIVE_EXECUTION_NOT_IMPLEMENTED")
+
     threading.Thread(target=scan_loop,daemon=True).start()
     print("XTRA cloud scanner started; real orders disabled",flush=True)
     ThreadingHTTPServer(("0.0.0.0",PORT),Handler).serve_forever()
