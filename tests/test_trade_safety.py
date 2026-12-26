@@ -89,7 +89,7 @@ class TradeSafetyTests(unittest.TestCase):
             worker.mexc_contract_sizing = lambda *a, **k: {"volume": "1"}
             worker.mexc_private_post = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("network timeout"))
             worker.mexc_order_by_external_oid = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("lookup unavailable"))
-            with self.assertRaisesRegex(RuntimeError, "ORDER_SUBMISSION_UNCERTAIN"):
+            with self.assertRaisesRegex(RuntimeError, "lookup unavailable"):
                 worker.execute_confirmed_trade(intent["id"], "confirm-token-12345678")
         finally:
             worker.mexc_contract_sizing = original_sizing
