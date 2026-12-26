@@ -394,6 +394,17 @@ def execute_confirmed_trade(intent_id, confirmation_id):
             pass
         raise
 
+def active_open_positions(positions):
+    """Only count genuinely open positions; never treat closed/zero-volume rows as live."""
+    active=[]
+    for p in positions or []:
+        try:
+            if int(p.get("state",0))==1 and float(p.get("holdVol") or 0)>0:
+                active.append(p)
+        except (TypeError,ValueError):
+            raise RuntimeError("POSITION_STATE_UNREADABLE")
+    return active
+
 def trade_preflight(body):
     """Validate a proposed first test without placing any order."""
     if not isinstance(body,dict): return {"ok":False,"error":"INVALID_BODY"}
@@ -410,9 +421,9 @@ def trade_preflight(body):
         assets=mexc_private_get("/api/v1/private/account/assets")
         positions=mexc_private_get("/api/v1/private/position/open_positions")
         stops=mexc_private_get("/api/v1/private/stoporder/open_orders")
-        positions=positions or []
+        positions=active_open_positions(positions)
         same=[p for p in positions if str(p.get("symbol","")).upper()==symbol]
-        if len(positions)>=5: return {"ok":False,"error":"MAX_5_POSITIONS_REACHED","open_positions":len(positions)}
+        if len(positions)>=MAX_OPEN_POSITIONS: return {"ok":False,"error":"MAX_5_POSITIONS_REACHED","open_positions":len(positions)}
         if same: return {"ok":False,"error":"POSITION_ALREADY_OPEN_FOR_SYMBOL","open_positions":len(positions)}
         usdt=[a for a in (assets or []) if str(a.get("currency","")).upper()=="USDT"]
         if not usdt: return {"ok":False,"error":"USDT_ASSET_NOT_FOUND"}
