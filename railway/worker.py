@@ -331,14 +331,14 @@ def verify_position_tpsl(position, stop_loss, take_profit):
 
 def execute_confirmed_trade(intent_id, confirmation_id):
     """Live executor. Requires global kill switch and an explicit per-intent confirmation."""
+    if not confirmation_id or len(str(confirmation_id))<16:
+        raise ValueError("EXPLICIT_CONFIRMATION_REQUIRED")
     if not get_live_order_switch():
         raise RuntimeError("LIVE_ORDERS_KILL_SWITCH_OFF")
     with DB_LOCK, db_connect() as con:
         row=con.execute("SELECT * FROM trade_intents WHERE id=?",(str(intent_id),)).fetchone()
         if not row: raise ValueError("TRADE_INTENT_NOT_FOUND")
         intent=dict(row)
-    if not confirmation_id or len(str(confirmation_id))<16:
-        raise ValueError("EXPLICIT_CONFIRMATION_REQUIRED")
     if intent["status"]!="PREFLIGHTED":
         raise ValueError("TRADE_NOT_PREFLIGHTED")
     if not intent.get("stop_loss") or not intent.get("take_profit"):
