@@ -329,6 +329,62 @@ def verify_position_tpsl(position, stop_loss, take_profit):
             return {"verified":True,"position_id":pid,"tpsl_id":str(x.get("id")),"volume":x.get("vol")}
     return {"verified":False,"position_id":pid,"active_candidates":len(matches)}
 
+def execute_confirmed_trade(intent_id, confirmation_id):
+    """Live executor. Requires global kill switch and an explicit per-intent confirmation."""
+    if not get_live_order_switch():
+        raise RuntimeError("LIVE_ORDERS_KILL_SWITCH_OFF")
+    with DB_LOCK, db_connect() as con:
+        row=con.execute("SELECT * FROM trade_intents WHERE id=?",(str(intent_id),)).fetchone()
+        if not row: raise ValueError("TRADE_INTENT_NOT_FOUND")
+        intent=dict(row)
+    if not confirmation_id or len(str(confirmation_id))<16:
+        raise ValueError("EXPLICIT_CONFIRMATION_REQUIRED")
+    if intent["status"]!="PREFLIGHTED":
+        raise ValueError("TRADE_NOT_PREFLIGHTED")
+    if not intent.get("stop_loss") or not intent.get("take_profit"):
+        raise ValueError("TP_SL_REQUIRED")
+    sizing=mexc_contract_sizing(intent["symbol"],25,10)
+    side=1 if intent["side"]=="LONG" else 3
+    payload={"symbol":intent["symbol"],"price":0,"vol":sizing["volume"],
+             "leverage":10,"side":side,"type":5,"openType":2,
+             "externalOid":intent["external_oid"],"positionMode":1}
+    transition_trade_intent(intent_id,"SUBMITTING")
+    try:
+        try:
+            response=mexc_private_post("/api/v1/private/order/create",payload)
+            order_id=str((response or {}).get("orderId") or "")
+        except Exception:
+            # A timeout may still have placed the order. Reconcile by unique externalOid; never blindly resubmit.
+            found=mexc_order_by_external_oid(intent["symbol"],intent["external_oid"])
+            order_id=str((found or {}).get("orderId") or "")
+            if not order_id: raise RuntimeError("ORDER_SUBMISSION_UNCERTAIN_MANUAL_RECONCILIATION_REQUIRED")
+        if not order_id: raise RuntimeError("MEXC_ORDER_ID_MISSING")
+        order=None
+        for _ in range(12):
+            order=mexc_private_get("/api/v1/private/order/get/"+urllib.parse.quote(order_id,safe=""))
+            if isinstance(order,dict) and int(order.get("state",0)) in (3,4,5): break
+            time.sleep(1)
+        if not isinstance(order,dict) or int(order.get("state",0))!=3:
+            raise RuntimeError("ORDER_NOT_CONFIRMED_FILLED")
+        position=find_position_for_fill(intent["symbol"],intent["side"],order)
+        if not position: raise RuntimeError("FILLED_ORDER_POSITION_NOT_UNIQUELY_IDENTIFIED")
+        tp_payload=build_position_tpsl_payload(position,intent["stop_loss"],intent["take_profit"])
+        tp_result=mexc_private_post("/api/v1/private/stoporder/place",tp_payload)
+        if isinstance(tp_result,list):
+            if not tp_result or any(int(x.get("errorCode",0))!=0 for x in tp_result if isinstance(x,dict)):
+                raise RuntimeError("MEXC_TPSL_REJECTED")
+        verify=verify_position_tpsl(position,intent["stop_loss"],intent["take_profit"])
+        if not verify.get("verified"):
+            raise RuntimeError("POSITION_TPSL_NOT_VERIFIED_MANUAL_INTERVENTION_REQUIRED")
+        transition_trade_intent(intent_id,"FILLED",order_id=order_id,position_id=str(position["positionId"]),entry_price=float(order.get("dealAvgPrice") or 0))
+        result=transition_trade_intent(intent_id,"PROTECTED")
+        return {"ok":True,"status":"PROTECTED","intent":result,"order_id":order_id,"position_id":str(position["positionId"]),"entry_price":order.get("dealAvgPrice"),"volume":order.get("dealVol"),"tpsl":verify}
+    except Exception as exc:
+        # Fail closed: do not retry an order automatically. A filled but unprotected position is surfaced as critical.
+        try: transition_trade_intent(intent_id,"FAILED",error_code=str(exc)[:120],order_id=locals().get("order_id"))
+        except Exception: pass
+        raise
+
 def trade_preflight(body):
     """Validate a proposed first test without placing any order."""
     if not isinstance(body,dict): return {"ok":False,"error":"INVALID_BODY"}
