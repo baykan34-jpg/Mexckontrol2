@@ -1,0 +1,128 @@
+"""MEXC futures live execution primitives for XTRA TRADE PRO.
+
+Live trading is deliberately opt-in via XTRA_LIVE_TRADING=1. This module
+contains signed POST support, idempotent market entry, and position TP/SL
+placement. Callers must reconcile fills and verify protection before enabling
+the next entry. No credentials are stored in source.
+"""
+import hashlib
+import hmac
+import json
+import os
+import time
+import urllib.request
+import urllib.error
+import uuid
+
+BASE = "https://api.mexc.com"
+
+
+class MexcExecutionError(RuntimeError):
+    pass
+
+
+def _credentials():
+    key = os.environ.get("MEXC_ACCESS_KEY", "").strip()
+    secret = os.environ.get("MEXC_SECRET_KEY", "").strip()
+    if not key or not secret:
+        raise MexcExecutionError("MEXC_API_KEYS_MISSING")
+    return key, secret
+
+
+def _signed_post(path, payload, timeout=12):
+    """MEXC POST signature: HMAC_SHA256(secret, key + timestamp + JSON body)."""
+    key, secret = _credentials()
+    body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+    ts = str(int(time.time() * 1000))
+    signature = hmac.new(
+        secret.encode(), (key + ts + body).encode(), hashlib.sha256
+    ).hexdigest()
+    req = urllib.request.Request(
+        BASE + path,
+        data=body.encode(),
+        method="POST",
+        headers={
+            "ApiKey": key,
+            "Request-Time": ts,
+            "Signature": signature,
+            "Recv-Window": "10000",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "XTRA-TRADE-PRO/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            result = json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        raise MexcExecutionError("MEXC_HTTP_" + str(exc.code)) from exc
+    except Exception as exc:
+        # A timeout is an unknown outcome. The caller MUST reconcile externalOid
+        # before any retry; never blindly repeat a market order.
+        raise MexcExecutionError("MEXC_POST_OUTCOME_UNKNOWN") from exc
+    if not isinstance(result, dict) or not result.get("success"):
+        code = result.get("code", "UNKNOWN") if isinstance(result, dict) else "INVALID"
+        raise MexcExecutionError("MEXC_ORDER_REJECTED_" + str(code))
+    return result.get("data")
+
+
+def live_trading_enabled():
+    return os.environ.get("XTRA_LIVE_TRADING", "").strip() == "1"
+
+
+def submit_market_entry(symbol, side, volume, leverage=10, position_mode=1):
+    """Submit one market entry. Caller owns preflight, locking and reconciliation."""
+    if not live_trading_enabled():
+        raise MexcExecutionError("LIVE_TRADING_DISABLED")
+    symbol = str(symbol).upper()
+    side = str(side).upper()
+    if not symbol.endswith("_USDT") or side not in ("LONG", "SHORT"):
+        raise MexcExecutionError("INVALID_ENTRY")
+    if float(volume) <= 0 or int(leverage) != 10 or int(position_mode) not in (1, 2):
+        raise MexcExecutionError("INVALID_ORDER_SIZE_OR_MODE")
+    external_oid = "XTRA" + uuid.uuid4().hex[:28]
+    payload = {
+        "symbol": symbol,
+        "price": "0",
+        "vol": str(volume),
+        "leverage": 10,
+        "side": 1 if side == "LONG" else 3,
+        "type": 5,
+        "openType": 2,
+        "externalOid": external_oid,
+        "positionMode": int(position_mode),
+    }
+    data = _signed_post("/api/v1/private/order/create", payload)
+    if not isinstance(data, dict) or not data.get("orderId"):
+        raise MexcExecutionError("MEXC_ORDER_ID_MISSING")
+    return {"order_id": str(data["orderId"]), "external_oid": external_oid}
+
+
+def place_position_tpsl(position_id, volume, stop_loss, take_profit):
+    """Attach market TP and SL to a specific, already-open position."""
+    if not live_trading_enabled():
+        raise MexcExecutionError("LIVE_TRADING_DISABLED")
+    if int(position_id) <= 0 or float(volume) <= 0:
+        raise MexcExecutionError("INVALID_POSITION")
+    if float(stop_loss) <= 0 or float(take_profit) <= 0:
+        raise MexcExecutionError("INVALID_TPSL")
+    payload = {
+        "positionId": int(position_id),
+        "vol": str(volume),
+        "lossTrend": 2,
+        "profitTrend": 2,
+        "stopLossPrice": str(stop_loss),
+        "takeProfitPrice": str(take_profit),
+        "priceProtect": 1,
+        "volType": 2,
+        "takeProfitReverse": 2,
+        "stopLossReverse": 2,
+        "takeProfitType": 0,
+        "takeProfitOrderPrice": str(take_profit),
+        "stopLossType": 0,
+        "stopLossOrderPrice": str(stop_loss),
+    }
+    data = _signed_post("/api/v1/private/stoporder/place", payload)
+    if not data:
+        raise MexcExecutionError("MEXC_TPSL_RESPONSE_EMPTY")
+    return data
