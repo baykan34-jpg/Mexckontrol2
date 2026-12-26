@@ -235,6 +235,36 @@ def create_trade_intent(symbol,side,idempotency_key,stop_loss=None,take_profit=N
         row=con.execute("SELECT * FROM trade_intents WHERE id=?",(intent_id,)).fetchone()
         return dict(row),True
 
+TRADE_TRANSITIONS={
+    "AWAITING_CONFIRMATION":{"CANCELLED"},
+    "PREFLIGHTED":{"AWAITING_CONFIRMATION","FAILED","CANCELLED"},
+    "SUBMITTING":{"FILLED","FAILED"},
+    "FILLED":{"PROTECTED","FAILED"},
+    "PROTECTED":set(),"FAILED":set(),"CANCELLED":set()
+}
+
+def transition_trade_intent(intent_id,new_status,*,error_code=None,order_id=None,position_id=None,entry_price=None):
+    """Atomic, monotonic state transition. Live submission remains separately fail-closed."""
+    now=datetime.now(timezone.utc).isoformat()
+    with DB_LOCK, db_connect() as con:
+        row=con.execute("SELECT * FROM trade_intents WHERE id=?",(str(intent_id),)).fetchone()
+        if not row: raise ValueError("TRADE_INTENT_NOT_FOUND")
+        old=row["status"]
+        if new_status not in TRADE_TRANSITIONS.get(old,set()):
+            raise ValueError("INVALID_TRADE_STATE_TRANSITION")
+        con.execute("""UPDATE trade_intents SET status=?,error_code=?,order_id=COALESCE(?,order_id),
+            position_id=COALESCE(?,position_id),entry_price=COALESCE(?,entry_price),updated_at=? WHERE id=? AND status=?""",
+            (new_status,error_code,order_id,position_id,entry_price,now,str(intent_id),old))
+        if con.total_changes<1: raise RuntimeError("TRADE_STATE_UPDATE_CONFLICT")
+        updated=con.execute("SELECT * FROM trade_intents WHERE id=?",(str(intent_id),)).fetchone()
+        return dict(updated)
+
+def list_trade_intents(limit=20):
+    limit=max(1,min(100,int(limit)))
+    with DB_LOCK, db_connect() as con:
+        rows=con.execute("SELECT id,symbol,side,margin_usdt,leverage,status,order_id,position_id,entry_price,stop_loss,take_profit,error_code,created_at,updated_at FROM trade_intents ORDER BY created_at DESC LIMIT ?",(limit,)).fetchall()
+        return [dict(x) for x in rows]
+
 def get_live_order_switch():
     with DB_LOCK, db_connect() as con:
         row=con.execute("SELECT value FROM system_controls WHERE key='live_orders_enabled'").fetchone()
