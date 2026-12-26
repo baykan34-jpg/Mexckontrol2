@@ -47,7 +47,26 @@ header{padding:17px 18px 14px;background:#080e18f2}
  <div class="hint">Gerçek emir gönderilmez. Seçtiğin giriş fiyatı, kaldıraç ve teminat kullanılır. Komisyon/funding şimdilik hesaba katılmaz.</div>
 </div>
 
-<div class="section"><h2>MEXC hesap bağlantısı</h2><span class="hint">Yalnızca okuma · Emir kapalı</span></div>
+<div class="section"><h2>GERÇEK MEXC EMRİ</h2><span class="hint danger">Onay zorunlu · Maks. 3 pozisyon</span></div>
+<div class="card" style="display:grid;gap:10px">
+ <div class="hint" id="liveTradeStatus">Gerçek emir kapısı Termux tarafında varsayılan KAPALI. Açık değilse emir gönderilemez.</div>
+ <div class="grid2">
+  <label class="hint">MEXC USDT paritesi<input id="liveSymbol" class="trade-input" value="BTC_USDT" autocomplete="off"></label>
+  <label class="hint">Yön<select id="liveSide" class="trade-input"><option value="LONG">LONG</option><option value="SHORT">SHORT</option></select></label>
+ </div>
+ <div class="grid2">
+  <label class="hint">Kaldıraç (1–10x)<input id="liveLeverage" class="trade-input" type="number" min="1" max="10" value="2"></label>
+  <label class="hint">Teminat (USDT · maks. 25)<input id="liveMargin" class="trade-input" type="number" min="1" max="25" step="0.1" value="5"></label>
+ </div>
+ <div class="grid2">
+  <label class="hint">Referans giriş fiyatı<input id="liveEntry" class="trade-input" type="number" min="0" step="any" placeholder="Güncel fiyat"></label>
+  <label class="hint">Stop-loss<input id="liveStop" class="trade-input" type="number" min="0" step="any" placeholder="Zorunlu"></label>
+ </div>
+ <label class="hint">Take-profit<input id="liveTarget" class="trade-input" type="number" min="0" step="any" placeholder="Zorunlu"></label>
+ <button onclick="placeLiveOrder()" style="background:#4b2029;border-color:#a53c50;color:#ffd8de;padding:14px">GERÇEK EMİR GÖNDER · ONAY İSTE</button>
+ <div class="hint">Bu düğme yalnızca sen bastığında emir talebi gönderir. Sunucu 3 pozisyon sınırını, teminatı, kaldıraç ve SL/TP yönünü tekrar denetler. API anahtarı uygulamaya yazılmaz.</div>
+</div>
+<div class="section"><h2>MEXC hesap bağlantısı</h2><span class="hint">Hesap ve pozisyon bilgisi</span></div>
 <div class="card" style="display:grid;gap:9px">
  <div class="hint">Termux üzerinde mexc_readonly.py çalışırken yerel bağlantıyı kur. API anahtarı bu ekrana girilmez; yalnızca Termux'ta tutulur.</div>
  <input id="bridgeToken" class="trade-input" type="password" autocomplete="off" placeholder="Termux yerel bağlantı token'ı">
@@ -123,6 +142,28 @@ function closePaper(i){let p=paper.positions[i];if(!p)return;let m=markPnl(p);le
 $('tradeLeverage').addEventListener('change',updateTradePreview);$('tradeMargin').addEventListener('input',updateTradePreview);$('tradeExchange').addEventListener('change',updateTradePreview);$('tradeSymbol').addEventListener('input',updateTradePreview);
 
 
+async function placeLiveOrder(){
+ const token=$('bridgeToken').value.trim();
+ if(!token){alert('Önce Termux yerel bağlantı tokenini gir.');return}
+ const body={confirm:true,symbol:$('liveSymbol').value.trim().toUpperCase(),side:$('liveSide').value,
+  leverage:Number($('liveLeverage').value),margin:Number($('liveMargin').value),
+  entry:Number($('liveEntry').value),stopLoss:Number($('liveStop').value),takeProfit:Number($('liveTarget').value)};
+ if(!body.symbol||!body.entry||!body.stopLoss||!body.takeProfit){alert('Parite, giriş, stop-loss ve take-profit zorunludur.');return}
+ const sideOK=body.side==='LONG'?(body.stopLoss<body.entry&&body.entry<body.takeProfit):(body.takeProfit<body.entry&&body.entry<body.stopLoss);
+ if(!sideOK){alert('Stop ve hedef fiyatları seçilen işlem yönüne uygun değil.');return}
+ const summary='GERÇEK MEXC FUTURES EMRİ\n\n'+body.symbol+' · '+body.side+'\nTeminat: '+body.margin+' USDT · Kaldıraç: '+body.leverage+'x\nReferans giriş: '+body.entry+'\nStop-loss: '+body.stopLoss+'\nTake-profit: '+body.takeProfit+'\n\nPiyasa emri gönderilecek. Dolum fiyatı farklı olabilir.\n\nEmri gerçekten göndermek istiyor musun?';
+ if(!confirm(summary))return;
+ const btn=document.querySelector('button[onclick="placeLiveOrder()"]');if(btn)btn.disabled=true;
+ $('liveTradeStatus').textContent='Emir isteği MEXC köprüsüne gönderiliyor…';
+ try{
+  const r=await fetch('http://127.0.0.1:8765/order',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||('HTTP '+r.status));
+  const d=j.data||{};$('liveTradeStatus').textContent='EMİR KABUL EDİLDİ · '+body.symbol+' '+body.side+' · Emir ID: '+(d.order?.orderId||'alındı')+' · Hacim: '+d.volume;
+  alert('MEXC emir isteği kabul edildi.\nEmir ID: '+(d.order?.orderId||'bilinmiyor')+'\nDolum ve pozisyon durumunu MEXC hesabından doğrula.');
+  connectBridge();
+ }catch(e){$('liveTradeStatus').textContent='Emir gönderilemedi: '+e.message;alert('Gerçek emir gönderilemedi: '+e.message)}
+ finally{if(btn)btn.disabled=false}
+}
 async function connectBridge(){
  const token=$('bridgeToken').value.trim();
  const status=$('bridgeStatus');
@@ -146,7 +187,7 @@ async function connectBridge(){
   $('bridgeAssets').textContent=assets.length+' varlik kaydi';
   $('bridgePositions').textContent=positions.length+' acik pozisyon';
   $('bridgeDetail').textContent='MEXC salt okunur baglantisi kuruldu. Gercek emir: KAPALI.';
-  status.textContent='Baglanti basarili';
+  status.textContent='Baglanti basarili';\n  try{const st=await fetch(base+'/trade-status',{headers:{Authorization:'Bearer '+token}}).then(x=>x.json());$('liveTradeStatus').textContent=st.live_orders?'GERÇEK EMİR KAPISI AÇIK · Maks. 3 pozisyon · Onay zorunlu':'Gerçek emir kapısı KAPALI · Termux XTRA_LIVE_TRADING=1 gerektirir.';}catch(_){}
  }catch(e){
   status.textContent='Baglanti hatasi: '+e.message;
   $('bridgeDetail').textContent='Tokeni ve Termux sunucusunun calistigini kontrol et.';
