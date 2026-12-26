@@ -156,6 +156,7 @@ def mexc_contract_sizing(symbol, margin_usdt=25, leverage=10):
     if int(item.get("futureType",0))!=1 or str(item.get("quoteCoin","")).upper()!="USDT" or str(item.get("settleCoin","")).upper()!="USDT":
         raise RuntimeError("CONTRACT_NOT_USDT_PERPETUAL")
     if int(item.get("state",0))!=0: raise RuntimeError("CONTRACT_NOT_ACTIVE")
+    if item.get("apiAllowed") is False: raise RuntimeError("CONTRACT_API_TRADING_NOT_ALLOWED")
     if int(item.get("positionOpenType",0)) not in (2,3): raise RuntimeError("CROSS_MARGIN_NOT_SUPPORTED")
     max_lev=int(item.get("countryConfigContractMaxLeverage") or item.get("maxLeverage") or 0)
     if max_lev<leverage or int(item.get("minLeverage",1))>leverage: raise RuntimeError("LEVERAGE_NOT_SUPPORTED")
@@ -193,6 +194,13 @@ DB_LOCK=threading.RLock()
 MAX_MARGIN_USDT=25.0
 MAX_LEVERAGE=10
 MAX_OPEN_POSITIONS=5
+
+def configured_position_mode():
+    """Require an explicitly verified account mode; never assume Hedge Mode."""
+    raw=str(os.environ.get("MEXC_POSITION_MODE","")).strip()
+    if raw not in ("1","2"):
+        raise RuntimeError("MEXC_POSITION_MODE_NOT_CONFIGURED")
+    return int(raw)
 
 def db_connect():
     os.makedirs(DATA_DIR,exist_ok=True)
@@ -352,7 +360,7 @@ def execute_confirmed_trade(intent_id, confirmation_id):
     side=1 if intent["side"]=="LONG" else 3
     payload={"symbol":intent["symbol"],"price":0,"vol":sizing["volume"],
              "leverage":10,"side":side,"type":5,"openType":2,
-             "externalOid":intent["external_oid"],"positionMode":1}
+             "externalOid":intent["external_oid"],"positionMode":configured_position_mode()}
     transition_trade_intent(intent_id,"SUBMITTING")
     try:
         try:
@@ -418,6 +426,7 @@ def trade_preflight(body):
     if not os.environ.get("MEXC_ACCESS_KEY") or not os.environ.get("MEXC_SECRET_KEY"):
         return {"ok":False,"error":"MEXC_API_KEYS_MISSING"}
     try:
+        position_mode=configured_position_mode()
         assets=mexc_private_get("/api/v1/private/account/assets")
         positions=mexc_private_get("/api/v1/private/position/open_positions")
         stops=mexc_private_get("/api/v1/private/stoporder/open_orders")
@@ -434,7 +443,7 @@ def trade_preflight(body):
         if side=="SHORT" and not tp<px<sl: return {"ok":False,"error":"SHORT_STOP_TARGET_DIRECTION_INVALID","reference_price":px}
         return {"ok":True,"orders_enabled":False,"order_sent":False,
                 "symbol":symbol,"side":side,"margin_usdt":25,"leverage":10,
-                "open_type":"CROSS","position_mode":"HEDGE","sizing":sizing,
+                "open_type":"CROSS","position_mode":position_mode,"sizing":sizing,
                 "open_positions":len(positions),"open_tpsl_orders":len(stops or []),
                 "account_authenticated":True,"note":"Read-only sizing preflight; no order was sent."}
     except Exception as e:
