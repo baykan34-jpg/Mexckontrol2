@@ -14,17 +14,20 @@ header{padding:17px 18px 14px;background:#080e18f2}
 .metric{background:#0a1421;border-color:#24364c;border-radius:12px;padding:12px}
 
 .trade-input{width:100%;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px}
+
+/* Simplified mobile-first interface */
+body{background:#080f1a;padding-bottom:88px;font-size:14px}header{padding:13px 16px;background:#0b1421f5}.brand{font-size:18px;letter-spacing:1px}.sub{font-size:10px}.wrap{padding:12px;max-width:620px}.market{gap:8px}.quote{padding:12px;border-radius:14px}.price{font-size:20px;margin:6px 0 2px}.section{margin:15px 2px 8px;scroll-margin-top:86px}.section h2{font-size:14px}.stats{gap:7px}.stat{padding:10px 8px;border-radius:12px}.stat strong{font-size:17px}.stat span{font-size:10px}.tabs{gap:6px;padding-bottom:8px}.tab{padding:8px 10px;font-size:11px}.rowitem{padding:11px;border-radius:12px}.meta{font-size:10px}.detail{scroll-margin-top:82px;padding:11px}canvas{height:155px}.card{padding:12px;border-radius:14px}.trade-input,select,input{font-size:14px}.bottom-nav{position:fixed;z-index:20;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:7px 8px calc(7px + env(safe-area-inset-bottom));background:#0b1421f5;border-top:1px solid #26384e;backdrop-filter:blur(14px)}.bottom-nav button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;border:0;background:transparent;color:#91a3ba;font-size:10px;border-radius:9px}.bottom-nav button span{font-size:17px;line-height:19px}.bottom-nav button.active{background:#153b39;color:#6ff0c5}button{cursor:pointer}@media(min-width:600px){.bottom-nav{left:50%;right:auto;transform:translateX(-50%);width:620px;border-radius:14px 14px 0 0}}
 </style></head><body>
 <header><div class="top"><div><div class="brand">XTRA <b>TRADE</b> PRO</div><div class="sub">MULTI-EXCHANGE INTELLIGENCE TERMINAL</div></div><span class="live">● CANLI VERİ</span></div></header>
 <main class="wrap">
-<div class="market"><div class="quote"><div class="qhead"><span>BINANCE · BTCUSDT</span><span>●</span></div><div class="price" id="btcBin">—</div><div class="change" id="btcBinCh">Piyasa verisi bekleniyor</div></div><div class="quote"><div class="qhead"><span>MEXC · BTC_USDT</span><span>●</span></div><div class="price" id="btcMexc">—</div><div class="change" id="btcMexcCh">Piyasa verisi bekleniyor</div></div></div>
+<div class="market" id="market"><div class="quote"><div class="qhead"><span>BINANCE · BTCUSDT</span><span>●</span></div><div class="price" id="btcBin">—</div><div class="change" id="btcBinCh">Piyasa verisi bekleniyor</div></div><div class="quote"><div class="qhead"><span>MEXC · BTC_USDT</span><span>●</span></div><div class="price" id="btcMexc">—</div><div class="change" id="btcMexcCh">Piyasa verisi bekleniyor</div></div></div>
 <div class="section"><h2>Piyasa özeti</h2><span class="hint" id="updated">Başlatılıyor…</span></div>
 <div class="stats"><div class="stat"><strong id="nLong" style="color:var(--green)">0</strong><span>LONG fırsatı</span></div><div class="stat"><strong id="nShort" style="color:var(--red)">0</strong><span>SHORT fırsatı</span></div><div class="stat"><strong id="nScan">0</strong><span>Taranan parite</span></div></div>
-<div class="section"><h2>Sinyal merkezi</h2><span class="hint" id="listCaption">İki borsada aynı yönde oluşan ortak sinyaller</span><div class="toolbar"><button onclick="scan()">↻ Tara</button></div></div>
+<div class="section" id="signals"><h2>Sinyaller</h2><span class="hint" id="listCaption">İki borsada aynı yönde oluşan ortak sinyaller</span><div class="toolbar"><button onclick="scan()">↻ Tara</button></div></div>
 <div class="tabs"><button class="tab active" data-mode="common">Ortak sinyaller</button><button class="tab" data-mode="binance">Binance</button><button class="tab" data-mode="mexc">MEXC</button><button class="tab" data-mode="long">LONG 20</button><button class="tab" data-mode="short">SHORT 20</button></div>
 <div id="signals" class="list"><div class="empty">Piyasa taraması hazırlanıyor…</div></div>
 <div id="detail" class="detail"><div class="top"><b id="dTitle">Coin analizi</b><div class="toolbar"><button onclick="openMexcTrade()" style="background:#124438;border-color:#1a8b70;color:#7cf0ca">MEXC’DE İŞLEM SAYFASINI AÇ ↗</button><button onclick="closeDetail()">Kapat ✕</button></div></div><div class="sub" id="dSub"></div><canvas id="chart" width="700" height="260"></canvas><div class="grid2" id="metrics"></div></div>
-<div class="section"><h2>Manuel sanal işlem</h2><span class="hint">Kendi emrin · Simülasyon</span></div>
+<div class="section" id="paper-trade"><h2>Sanal işlem</h2><span class="hint">Kendi emrin · Simülasyon</span></div>
 <div class="card" style="display:grid;gap:10px">
  <div class="grid2">
   <label class="hint">Borsa<select id="tradeExchange" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"><option value="binance">Binance Futures</option><option value="mexc">MEXC Futures</option></select></label>
@@ -47,7 +50,7 @@ header{padding:17px 18px 14px;background:#080e18f2}
  <div class="hint">Gerçek emir gönderilmez. Seçtiğin giriş fiyatı, kaldıraç ve teminat kullanılır. Komisyon/funding şimdilik hesaba katılmaz.</div>
 </div>
 
-<div class="section"><h2>GERÇEK MEXC EMRİ</h2><span class="hint danger">Onay zorunlu · Maks. 5 pozisyon</span></div>
+<div class="section" id="live-trade"><h2>MEXC işlem</h2><span class="hint danger">Onay zorunlu · Maks. 5 pozisyon</span></div>
 <div class="card" style="display:grid;gap:10px">
  <div class="hint" id="liveTradeStatus">Gerçek emir kapısı Termux tarafında açık olmalı. Otomatik işlem varsayılan KAPALI.</div>
  <button id="autoTradeToggle" onclick="toggleAutoTrading()" style="background:#4b2029;border-color:#a53c50;color:#ffd8de;padding:14px">OTOMATİK İŞLEM: KAPALI</button>
@@ -77,12 +80,14 @@ header{padding:17px 18px 14px;background:#080e18f2}
  <div class="grid2"><div class="metric"><small>Futures varlık yanıtı</small><b id="bridgeAssets">—</b></div><div class="metric"><small>Açık pozisyon yanıtı</small><b id="bridgePositions">—</b></div></div>
  <div class="hint" id="bridgeDetail">Güvenlik: Yerel token yalnızca bu oturumda kullanılır; sayfaya veya GitHub'a kaydedilmez.</div>
 </div>
-<div class="section"><h2>Sanal portföy</h2><span class="hint">GERÇEK EMİR: KAPALI</span></div>
+<div class="section" id="portfolio"><h2>Portföy</h2><span class="hint">GERÇEK EMİR: KAPALI</span></div>
 <div class="sim"><div><div class="hint">Sanal bakiye</div><b id="balance" style="font-size:21px">1,000.00 USDT</b></div><button onclick="resetPaper()">Sıfırla</button></div>
 <div class="section"><h2>Açık simülasyonlar</h2><span class="hint" id="openCount">0 pozisyon</span></div><div id="positions" class="list"><div class="empty">Henüz sanal işlem yok.</div></div>
 <div class="footer">XTRA TRADE PRO · Veriler Binance & MEXC herkese açık piyasa API'lerinden alınır.<br>Bu ekran yatırım tavsiyesi değildir. Simülasyon modudur; gerçek emir göndermez.</div>
 </main>
+<nav class="bottom-nav" aria-label="Ana menü"><button onclick="goSection(\'market\')"><span>⌂</span>Piyasa</button><button onclick="goSection(\'signals\')"><span>⌁</span>Sinyaller</button><button onclick="goSection(\'portfolio\')"><span>▣</span>Portföy</button><button onclick="goSection(\'live-trade\')"><span>↗</span>İşlem</button></nav>
 <script>
+function goSection(id){const el=document.getElementById(id);if(el)el.scrollIntoView({behavior:"smooth",block:"start"});document.querySelectorAll(".bottom-nav button").forEach(b=>b.classList.remove("active"));const map={market:0,signals:1,portfolio:2,"live-trade":3};document.querySelectorAll(".bottom-nav button")[map[id]]?.classList.add("active");}
 const $=id=>document.getElementById(id);let mode='common',data={binance:[],mexc:[]},marketInfo={binance:null,mexc:null},selected=null,klines=[],autoTrading=false,autoInFlight=false,autoSeen=new Set(),paper=JSON.parse(localStorage.getItem('xtraPaper')||'{"balance":1000,"positions":[]}');
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:6});const pct=n=>(n>=0?'+':'')+n.toFixed(2)+'%';
 async function get(url){let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
