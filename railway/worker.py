@@ -236,7 +236,7 @@ def create_trade_intent(symbol,side,idempotency_key,stop_loss=None,take_profit=N
         return dict(row),True
 
 TRADE_TRANSITIONS={
-    "AWAITING_CONFIRMATION":{"CANCELLED"},
+    "AWAITING_CONFIRMATION":{"PREFLIGHTED","CANCELLED"},
     "PREFLIGHTED":{"AWAITING_CONFIRMATION","FAILED","CANCELLED"},
     "SUBMITTING":{"FILLED","FAILED"},
     "FILLED":{"PROTECTED","FAILED"},
@@ -312,7 +312,9 @@ def build_position_tpsl_payload(position, stop_loss, take_profit):
     if ptype==2 and not (tp<entry<sl): raise ValueError("SHORT_TPSL_DIRECTION_INVALID")
     return {"positionId":pid,"vol":vol,"lossTrend":2,"profitTrend":2,
             "stopLossPrice":sl,"takeProfitPrice":tp,"volType":2,
-            "takeProfitType":0,"stopLossType":0,"takeProfitReverse":2,
+            "takeProfitType":0,"stopLossType":0,
+            "takeProfitOrderPrice":tp,"stopLossOrderPrice":sl,
+            "takeProfitReverse":2,
             "stopLossReverse":2,"priceProtect":1}
 
 def verify_position_tpsl(position, stop_loss, take_profit):
