@@ -110,6 +110,31 @@ def scan_loop():
             STATE["scanning"]=False
         time.sleep(max(30,INTERVAL))
 
+import hmac, hashlib
+from urllib.parse import urlencode
+def mexc_private_get(path, params=None):
+    key=os.environ.get("MEXC_ACCESS_KEY","").strip()
+    secret=os.environ.get("MEXC_SECRET_KEY","").strip()
+    if not key or not secret: raise RuntimeError("MEXC_API_KEYS_MISSING")
+    params=params or {}
+    query=urlencode(sorted((k,str(v)) for k,v in params.items() if v is not None))
+    ts=str(int(time.time()*1000))
+    sig=hmac.new(secret.encode(),(key+ts+query).encode(),hashlib.sha256).hexdigest()
+    url="https://api.mexc.com"+path+(("?"+query) if query else "")
+    req=urllib.request.Request(url,headers={"ApiKey":key,"Request-Time":ts,"Signature":sig,"Recv-Window":"10000","User-Agent":"XTRA-TRADE-PRO/1.0","Accept":"application/json"})
+    with urllib.request.urlopen(req,timeout=12) as r: data=json.loads(r.read().decode())
+    if not data.get("success"): raise RuntimeError("MEXC_API_REJECTED_"+str(data.get("code","unknown")))
+    return data.get("data")
+def mexc_connection_probe():
+    try:
+        rows=mexc_private_get("/api/v1/private/account/assets")
+        usdt=next((x for x in (rows or []) if x.get("currency")=="USDT"),None)
+        return {"configured":True,"authenticated":True,"account_permission":True,"usdt_account_found":bool(usdt),"checked_at":datetime.now(timezone.utc).isoformat()}
+    except Exception as e:
+        msg=str(e)
+        code=msg if msg.startswith("MEXC_") else "MEXC_CONNECTION_FAILED"
+        return {"configured":bool(os.environ.get("MEXC_ACCESS_KEY") and os.environ.get("MEXC_SECRET_KEY")),"authenticated":False,"account_permission":False,"error":code,"checked_at":datetime.now(timezone.utc).isoformat()}
+
 class Handler(BaseHTTPRequestHandler):
     def send_json(self,obj):
         body=json.dumps(obj,separators=(",",":"),allow_nan=False).encode()
