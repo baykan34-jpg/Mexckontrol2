@@ -493,6 +493,33 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
                 self.wfile.write(b'{"authenticated":false,"error":"APP_AUTH_REQUIRED"}'); return
             self.send_json(mexc_connection_probe()); return
+        if self.path=="/api/mexc/positions":
+            if not app_authorized(self.headers):
+                self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
+            try:
+                positions=mexc_private_get("/api/v1/private/position/open_positions") or []
+                stops=mexc_private_get("/api/v1/private/stoporder/open_orders") or []
+                safe=[]
+                for p in positions:
+                    if int(p.get("state",1))!=1 or float(p.get("holdVol") or 0)<=0: continue
+                    pid=str(p.get("positionId") or "")
+                    symbol=str(p.get("symbol") or "")
+                    ptype=int(p.get("positionType") or 0)
+                    related=[x for x in stops if str(x.get("positionId") or "")==pid and int(x.get("state",0))==1]
+                    sl=next((x.get("stopLossPrice") for x in related if float(x.get("stopLossPrice") or 0)>0),None)
+                    tp=next((x.get("takeProfitPrice") for x in related if float(x.get("takeProfitPrice") or 0)>0),None)
+                    safe.append({
+                        "position_id":pid,"symbol":symbol,"side":"LONG" if ptype==1 else "SHORT" if ptype==2 else "UNKNOWN",
+                        "quantity":p.get("holdVol"),"entry_price":p.get("holdAvgPrice") or p.get("openAvgPrice"),
+                        "leverage":p.get("leverage"),"margin":p.get("margin"),"unrealized_pnl":p.get("unrealisedPnl") or p.get("unRealizedPnl"),
+                        "liquidation_price":p.get("liquidatePrice"),"stop_loss":sl,"take_profit":tp,
+                        "tpsl_verified":bool(sl and tp),"active_tpsl_orders":len(related)
+                    })
+                self.send_json({"ok":True,"positions":safe,"count":len(safe),"orders_enabled":False})
+            except Exception as e:
+                msg=str(e); self.send_json({"ok":False,"error":msg if msg.startswith("MEXC_") else "MEXC_POSITION_READ_FAILED","orders_enabled":False})
+            return
         if self.path=="/api/trade/intents":
             if not app_authorized(self.headers):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
