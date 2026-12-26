@@ -125,6 +125,52 @@ def mexc_private_get(path, params=None):
     with urllib.request.urlopen(req,timeout=12) as r: data=json.loads(r.read().decode())
     if not data.get("success"): raise RuntimeError("MEXC_API_REJECTED_"+str(data.get("code","unknown")))
     return data.get("data")
+def mexc_private_post(path, payload):
+    """Signed MEXC Futures POST; kept separate from public routes."""
+    key=os.environ.get("MEXC_ACCESS_KEY","").strip()
+    secret=os.environ.get("MEXC_SECRET_KEY","").strip()
+    if not key or not secret: raise RuntimeError("MEXC_API_KEYS_MISSING")
+    body=json.dumps(payload,separators=(",",":"),ensure_ascii=False)
+    ts=str(int(time.time()*1000))
+    sig=hmac.new(secret.encode(),(key+ts+body).encode(),hashlib.sha256).hexdigest()
+    req=urllib.request.Request("https://api.mexc.com"+path,data=body.encode(),method="POST",
+        headers={"ApiKey":key,"Request-Time":ts,"Signature":sig,"Recv-Window":"10000",
+                 "Content-Type":"application/json","User-Agent":"XTRA-TRADE-PRO/1.0","Accept":"application/json"})
+    with urllib.request.urlopen(req,timeout=12) as r: data=json.loads(r.read().decode())
+    if not data.get("success"): raise RuntimeError("MEXC_API_REJECTED_"+str(data.get("code","unknown")))
+    return data.get("data")
+
+def trade_preflight(body):
+    """Validate a proposed first test without placing any order."""
+    if not isinstance(body,dict): return {"ok":False,"error":"INVALID_BODY"}
+    symbol=str(body.get("symbol","")).upper()
+    side=str(body.get("side","")).upper()
+    if not symbol.endswith("_USDT") or len(symbol)>40 or not symbol.replace("_","").isalnum():
+        return {"ok":False,"error":"INVALID_MEXC_CONTRACT"}
+    if side not in ("LONG","SHORT"): return {"ok":False,"error":"INVALID_SIDE"}
+    if body.get("margin") not in (25,25.0,"25") or body.get("leverage") not in (10,10.0,"10"):
+        return {"ok":False,"error":"FIRST_TEST_LIMIT_IS_25_USDT_10X"}
+    if not os.environ.get("MEXC_ACCESS_KEY") or not os.environ.get("MEXC_SECRET_KEY"):
+        return {"ok":False,"error":"MEXC_API_KEYS_MISSING"}
+    try:
+        assets=mexc_private_get("/api/v1/private/account/assets")
+        positions=mexc_private_get("/api/v1/private/position/open_positions")
+        stops=mexc_private_get("/api/v1/private/stoporder/open_orders")
+        positions=positions or []
+        same=[p for p in positions if str(p.get("symbol","")).upper()==symbol]
+        if len(positions)>=5: return {"ok":False,"error":"MAX_5_POSITIONS_REACHED","open_positions":len(positions)}
+        if same: return {"ok":False,"error":"POSITION_ALREADY_OPEN_FOR_SYMBOL","open_positions":len(positions)}
+        usdt=[a for a in (assets or []) if str(a.get("currency","")).upper()=="USDT"]
+        if not usdt: return {"ok":False,"error":"USDT_ASSET_NOT_FOUND"}
+        return {"ok":True,"orders_enabled":False,"order_sent":False,
+                "symbol":symbol,"side":side,"margin_usdt":25,"leverage":10,
+                "open_type":"CROSS","position_mode":"HEDGE",
+                "open_positions":len(positions),"open_tpsl_orders":len(stops or []),
+                "account_authenticated":True,"note":"Preflight only; no order was sent."}
+    except Exception as e:
+        msg=str(e)
+        return {"ok":False,"error":msg if msg.startswith("MEXC_") else "MEXC_PREFLIGHT_FAILED"}
+
 def mexc_connection_probe():
     configured=bool(os.environ.get("MEXC_ACCESS_KEY") and os.environ.get("MEXC_SECRET_KEY"))
     if not configured:
@@ -154,8 +200,18 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length",str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_OPTIONS(self):
         self.send_response(204); self.send_header("Access-Control-Allow-Origin","*")
-        self.send_header("Access-Control-Allow-Methods","GET, OPTIONS"); self.send_header("Access-Control-Allow-Headers","Content-Type")
+        self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS"); self.send_header("Access-Control-Allow-Headers","Content-Type, X-XTRA-Confirm")
         self.end_headers()
+    def do_POST(self):
+        if self.path!="/api/trade/preflight":
+            self.send_response(404); self.end_headers(); return
+        try:
+            length=int(self.headers.get("Content-Length","0"))
+            if length<2 or length>4096: raise ValueError("INVALID_BODY_SIZE")
+            body=json.loads(self.rfile.read(length).decode("utf-8"))
+            self.send_json(trade_preflight(body))
+        except Exception as e:
+            self.send_json({"ok":False,"orders_enabled":False,"error":str(e)[:120]})
     def do_GET(self):
         if self.path=="/health":
             self.send_json({"ok":True,"service":"xtra-trade-pro","worker":"market_scanner","orders_enabled":False}); return
