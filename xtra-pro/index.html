@@ -61,7 +61,7 @@ body{background:#080f1a;padding-bottom:88px;padding-top:env(safe-area-inset-top)
  <a href="https://railway.com/project/b29fbc99-cdc4-4d6c-9f81-f4c092c76956/service/a30973ad-ebf8-4323-a2a5-49fdffd6dd05?environmentId=c0c126d4-6079-4a11-a2fe-635524a1c4ec" target="_blank" rel="noopener" style="color:#6ff0c5">RAILWAY SERVİSİNİ AÇ ↗</a>
 </div>
 <div class="section" id="portfolio"><h2>Portföy</h2><span class="hint">GERÇEK EMİR: KAPALI</span></div>
-<div class="section" id="emergency-heading"><h2>Acil durum kayıtları</h2><button onclick="loadEmergencyIncidents()">Yenile</button></div><div class="card" id="emergencyPanel"><div class="meta" id="emergencySummary">TP/SL koruması eksik pozisyon bildirimleri burada gösterilir.</div><div id="emergencyIncidents" class="list" style="margin-top:8px"><div class="empty">Kayıtlar bekleniyor.</div></div></div>
+<div class="section" id="emergency-heading"><h2>Acil durum kayıtları</h2><div class="toolbar"><button onclick="enableEmergencyNotifications()">Bildirimleri aç</button><button onclick="loadEmergencyIncidents()">Yenile</button></div></div><div class="card" id="emergencyPanel"><div class="meta" id="emergencySummary">TP/SL koruması eksik pozisyon bildirimleri burada gösterilir.</div><div id="emergencyIncidents" class="list" style="margin-top:8px"><div class="empty">Kayıtlar bekleniyor.</div></div></div>
 <div class="section"><h2>Gerçek MEXC pozisyonları</h2><button onclick="loadMexcPositions()">Yenile</button></div><div id="mexcPositions" class="list"><div class="empty">Bulut anahtarı kaydedildiğinde MEXC pozisyonları burada görüntülenir.</div></div>
 <div class="sim"><div><div class="hint">Sanal bakiye</div><b id="balance" style="font-size:21px">1,000.00 USDT</b></div><button onclick="resetPaper()">Sıfırla</button></div>
 <div class="section"><h2>Açık simülasyonlar</h2><span class="hint" id="openCount">0 pozisyon</span></div><div id="positions" class="list"><div class="empty">Henüz sanal işlem yok.</div></div>
@@ -154,6 +154,26 @@ async function submitCloudPreflight(){
 function getAppToken(){return localStorage.getItem('xtraAppToken')||''}
 function saveAppToken(){const v=$('appToken').value.trim();if(v.length<32){alert('Geçerli bulut erişim anahtarını gir.');return}localStorage.setItem('xtraAppToken',v);$('appTokenState').textContent='Anahtar bu cihazda kaydedildi.';loadMexcAccountStatus()}
 $('appToken').value=getAppToken();
+let seenEmergencyIds=new Set();
+try{JSON.parse(localStorage.getItem('xtraSeenEmergencyIds')||'[]').forEach(x=>seenEmergencyIds.add(String(x)));}catch(e){}
+async function enableEmergencyNotifications(){
+ if(!('Notification' in window)){alert('Bu uygulama ortamı sistem bildirimlerini desteklemiyor.');return;}
+ try{
+  const permission=await Notification.requestPermission();
+  $('emergencySummary').textContent=permission==='granted'?'Acil durum bildirim izni açık.':'Bildirim izni verilmedi.';
+  if(permission==='granted')loadEmergencyIncidents();
+ }catch(e){$('emergencySummary').textContent='Bildirim izni alınamadı.';}
+}
+function notifyEmergencyIncident(item){
+ const title='XTRA TRADE PRO · ACİL DURUM';
+ const body=item.symbol+' pozisyon '+item.position_id+' için TP/SL koruması doğrulanamadı.';
+ if('Notification' in window && Notification.permission==='granted'){
+  try{new Notification(title,{body,tag:'xtra-emergency-'+item.id,requireInteraction:true});}catch(e){}
+ }
+ if(document.visibilityState==='visible'){
+  try{if(navigator.vibrate)navigator.vibrate([300,120,300,120,500]);}catch(e){}
+ }
+}
 async function loadEmergencyIncidents(){
  const box=$('emergencyIncidents'),summary=$('emergencySummary');
  if(!box||!summary)return;
@@ -162,7 +182,10 @@ async function loadEmergencyIncidents(){
   const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/emergency/incidents',{cache:'no-store',headers:{'X-XTRA-Token':getAppToken()}});
   const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'Acil durum kayıtları okunamadı');
   const items=j.incidents||[];
-  summary.textContent=items.length+' kayıt · Açık: '+items.filter(x=>x.status==='OPEN').length;
+  const open=items.filter(x=>x.status==='OPEN');
+  summary.textContent=items.length+' kayıt · Açık: '+open.length+' · Bildirim: '+(('Notification' in window)?Notification.permission:'desteklenmiyor');
+  open.forEach(item=>{const id=String(item.id);if(!seenEmergencyIds.has(id)){seenEmergencyIds.add(id);notifyEmergencyIncident(item);}});
+  try{localStorage.setItem('xtraSeenEmergencyIds',JSON.stringify(Array.from(seenEmergencyIds).slice(-300)));}catch(e){}
   box.innerHTML=items.length?items.map(x=>'<div class="rowitem"><div><div class="coin danger">⚠ '+x.symbol+' · Pozisyon '+x.position_id+'</div><div class="meta">Miktar: '+x.volume+' · Durum: '+x.status+'</div><div class="meta">Neden: '+x.reason+'</div><div class="meta">Tarih: '+new Date(x.created_at).toLocaleString('tr-TR')+'</div></div></div>').join(''):'<div class="empty">Açık acil durum kaydı yok.</div>';
  }catch(e){summary.textContent='Acil durum verisi alınamadı: '+e.message;box.innerHTML='<div class="empty">Sunucuya bağlanılamadı.</div>';}
 }
