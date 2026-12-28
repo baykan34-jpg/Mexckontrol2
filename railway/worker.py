@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """XTRA TRADE PRO manual-trading assistant. Scans markets; never submits orders."""
 import json, os, threading, time, urllib.request, urllib.parse, math, sqlite3, uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timezone
 
@@ -74,9 +75,9 @@ def scan_mexc():
     raw=get_json("https://contract.mexc.com/api/v1/contract/ticker",timeout=8)
     rows=select_scan_universe(raw.get("data") or [],"symbol","amount24")
     print("[scanner] MEXC ticker list received contracts="+str(len(rows)),flush=True)
-    results=[]; failed=0
+    results=[]; failed=0; done=0
     set_scan_progress("MEXC",0,len(rows),0)
-    for index,t in enumerate(rows,1):
+    def fetch_signal(t):
         sym=t["symbol"]
         try:
             q=urllib.parse.urlencode({"interval":"Min15"})
@@ -84,13 +85,20 @@ def scan_mexc():
             d=k.get("data") or {}; closes=[float(x) for x in d.get("close",[])]
             price=float(t.get("lastPrice") or 0); change=float(t.get("riseFallRate") or 0)*100
             sig=signal_from_closes(sym,closes,price,change,float(t.get("amount24") or 0))
-            if sig: results.append(sig)
+            return sig,False
         except Exception:
-            failed+=1
-        set_scan_progress("MEXC",index,len(rows),failed)
-        if index==1 or index%25==0 or index==len(rows):
-            print("[scanner] MEXC progress "+str(index)+"/"+str(len(rows))+" failed="+str(failed),flush=True)
-        time.sleep(max(0.08,float(os.environ.get("SCAN_REQUEST_DELAY_SECONDS","0.12"))))
+            return None,True
+    workers=max(2,min(12,int(os.environ.get("SCAN_CONCURRENCY","8"))))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures=[pool.submit(fetch_signal,t) for t in rows]
+        for future in as_completed(futures):
+            sig,had_error=future.result()
+            if sig: results.append(sig)
+            if had_error: failed+=1
+            done+=1
+            set_scan_progress("MEXC",done,len(rows),failed)
+            if done==1 or done%25==0 or done==len(rows):
+                print("[scanner] MEXC progress "+str(done)+"/"+str(len(rows))+" failed="+str(failed),flush=True)
     results.sort(key=lambda x:x["score"],reverse=True)
     longs=[x for x in results if x["side"]=="LONG"]; shorts=[x for x in results if x["side"]=="SHORT"]
     return {"scanned":len(rows)-failed,"contracts_total":len(rows),"failed":failed,"signals":len(longs)+len(shorts),"longs":longs,"shorts":shorts,"all":results}
