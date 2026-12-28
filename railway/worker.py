@@ -648,7 +648,7 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK: data=dict(STATE); data["orders_enabled"]=False
             self.send_json(data); return
         if self.path in ("/api/signals","/signals"):
-            with LOCK: data={"last_scan":STATE["last_scan"],"last_error":STATE["last_error"],"exchanges":STATE["exchanges"],"orders_enabled":False}
+            with LOCK: data={"last_scan":STATE["last_scan"],"last_error":STATE["last_error"],"exchanges":STATE["exchanges"],"scanning":STATE["scanning"],"scanning_enabled":STATE["scanning_enabled"],"scan_progress":dict(STATE.get("scan_progress") or {}),"orders_enabled":False}
             self.send_json(data); return
         self.send_response(404); self.end_headers()
     def log_message(self,fmt,*args): print("[http] "+(fmt%args),flush=True)
