@@ -8,7 +8,7 @@ PORT=int(os.environ.get("PORT","8080"))
 INTERVAL=int(os.environ.get("SCAN_INTERVAL_SECONDS","90"))
 SCAN_LIMIT=max(10,min(60,int(os.environ.get("SCAN_LIMIT","40"))))
 LOCK=threading.Lock()
-STATE={"ok":True,"worker":"market_scanner","orders_enabled":False,"scanning":False,"last_scan":None,"last_error":None,"exchanges":{}}
+STATE={"ok":True,"worker":"market_scanner","orders_enabled":False,"scanning":False,"scanning_enabled":True,"last_scan":None,"last_error":None,"exchanges":{}}
 
 def get_json(url, timeout=12):
     req=urllib.request.Request(url,headers={"User-Agent":"XTRA-TRADE-PRO/1.0","Accept":"application/json"})
@@ -95,8 +95,25 @@ def scan_binance():
     results.sort(key=lambda x:x["score"],reverse=True)
     return {"scanned":len(results),"longs":[x for x in results if x["side"]=="LONG"],"shorts":[x for x in results if x["side"]=="SHORT"],"all":results}
 
+def set_scanning_enabled(enabled):
+    """Pause/resume new market scans only; never touches exchange positions or TP/SL."""
+    with LOCK:
+        STATE["scanning_enabled"]=bool(enabled)
+        if not enabled:
+            STATE["scanning"]=False
+        return {"ok":True,"scanning_enabled":STATE["scanning_enabled"],
+                "positions_untouched":True,"tpsl_untouched":True}
+
+
 def scan_loop():
     while True:
+        with LOCK:
+            enabled=STATE.get("scanning_enabled",True)
+            if not enabled:
+                STATE["scanning"]=False
+        if not enabled:
+            time.sleep(max(5,min(30,INTERVAL)))
+            continue
         with LOCK: STATE["scanning"]=True
         errors=[]
         for name,fn in (("mexc",scan_mexc),("binance",scan_binance)):
@@ -503,6 +520,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS"); self.send_header("Access-Control-Allow-Headers","Content-Type, X-XTRA-Confirm, X-XTRA-Token")
         self.end_headers()
     def do_POST(self):
+        if self.path in ("/api/scanning/start","/api/scanning/stop"):
+            if not app_authorized(self.headers):
+                self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
+            self.send_json(set_scanning_enabled(self.path.endswith("/start")))
+            return
         if self.path not in ("/api/trade/preflight","/api/trade/intent"):
             self.send_response(404); self.end_headers(); return
         if not app_authorized(self.headers):
