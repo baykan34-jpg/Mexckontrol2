@@ -70,6 +70,7 @@ def set_scan_progress(exchange, done, total, failed):
         STATE["scan_progress"]={"exchange":exchange,"done":done,"total":total,"failed":failed}
 
 def scan_mexc():
+    set_scan_progress("MEXC",0,0,0)
     raw=get_json("https://api.mexc.com/api/v1/contract/ticker")
     rows=select_scan_universe(raw.get("data") or [],"symbol","amount24")
     results=[]; failed=0
@@ -93,6 +94,7 @@ def scan_mexc():
     return {"scanned":len(rows)-failed,"contracts_total":len(rows),"failed":failed,"signals":len(longs)+len(shorts),"longs":longs,"shorts":shorts,"all":results}
 
 def scan_binance():
+    set_scan_progress("Binance",0,0,0)
     tickers=get_json("https://fapi.binance.com/fapi/v1/ticker/24hr")
     rows=select_scan_universe(tickers,"symbol","quoteVolume")
     results=[]; failed=0
