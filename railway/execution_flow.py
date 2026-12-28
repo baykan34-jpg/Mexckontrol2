@@ -9,6 +9,7 @@ from typing import Callable, Any
 def execute_claimed_intent(
     intent: dict,
     *,
+    calculate_volume: Callable[..., dict],
     submit_entry: Callable[..., dict],
     lookup_order: Callable[..., dict | None],
     find_position: Callable[..., dict | None],
@@ -30,10 +31,14 @@ def execute_claimed_intent(
         return {"ok": False, "status": "INTENT_NOT_CLAIMED"}
 
     try:
+        sizing = calculate_volume(intent["symbol"], 25, 10)
+        volume = sizing.get("volume") if isinstance(sizing, dict) else None
+        if volume in (None, "", "0", 0):
+            return {"ok": False, "status": "CONTRACT_SIZING_FAILED", "retry_allowed": False}
         try:
             submitted = submit_entry(
                 symbol=intent["symbol"], side=intent["side"],
-                volume=intent.get("volume"), leverage=10, position_mode=intent.get("position_mode", 1),
+                volume=volume, leverage=10, position_mode=intent.get("position_mode", 1),
                 external_oid=intent["external_oid"],
             )
             order_id = str(submitted["order_id"])
