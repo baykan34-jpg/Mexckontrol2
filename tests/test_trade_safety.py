@@ -138,6 +138,32 @@ class TradeSafetyTests(unittest.TestCase):
         self.assertFalse(retry["claimed"])
         self.assertEqual(retry["status"], "FAILED")
 
+    def test_recovery_gate_blocks_new_entries_for_submitting_intent(self):
+        intent, _ = worker.create_trade_intent(
+            "BTC_USDT", "LONG", "test-key-recovery-0001", 60000, 62000
+        )
+        worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
+        worker.claim_trade_intent_for_submission(intent["id"])
+        gate = worker.execution_recovery_gate()
+        self.assertFalse(gate["ok"])
+        self.assertEqual(gate["error"], "EXECUTION_RECOVERY_REQUIRED")
+        self.assertIn(intent["id"], gate["unresolved_intent_ids"])
+
+    def test_recovery_gate_blocks_new_entries_for_filled_unprotected_position(self):
+        intent, _ = worker.create_trade_intent(
+            "ETH_USDT", "SHORT", "test-key-recovery-0002", 2100, 1900
+        )
+        worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
+        worker.claim_trade_intent_for_submission(intent["id"])
+        worker.transition_trade_intent(
+            intent["id"], "FILLED", order_id="order-2",
+            position_id="position-2", entry_price=2000
+        )
+        self.assertFalse(worker.execution_recovery_gate()["ok"])
+
+    def test_recovery_gate_allows_new_entries_when_no_unresolved_intents(self):
+        self.assertEqual(worker.execution_recovery_gate(), {"ok": True, "unresolved_count": 0})
+
     def test_manual_only_build_contains_no_exchange_order_submitter(self):
         self.assertFalse(hasattr(worker, "mexc_private_post"))
         self.assertFalse(hasattr(worker, "execute_confirmed_trade"))
