@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 PORT=int(os.environ.get("PORT","8080"))
 INTERVAL=int(os.environ.get("SCAN_INTERVAL_SECONDS","90"))
-SCAN_LIMIT=max(10,min(60,int(os.environ.get("SCAN_LIMIT","40"))))
+SCAN_LIMIT=max(0,min(2000,int(os.environ.get("SCAN_LIMIT","0"))))
 LOCK=threading.Lock()
 STATE={"ok":True,"worker":"market_scanner","orders_enabled":False,"scanning":False,"scanning_enabled":True,"last_scan":None,"last_error":None,"exchanges":{}}
 
@@ -34,6 +34,14 @@ def macd(values):
     if a is None or b is None:return None
     return a-b
 
+def select_scan_universe(rows, symbol_key, volume_key, limit=SCAN_LIMIT):
+    """Sort eligible USDT perpetual tickers; limit=0 means every returned contract."""
+    suffix="_USDT" if symbol_key=="symbol" else "USDT"
+    eligible=[row for row in (rows or []) if str(row.get(symbol_key,"")).upper().endswith(suffix)]
+    eligible.sort(key=lambda row:float(row.get(volume_key) or 0),reverse=True)
+    return eligible[:limit] if limit>0 else eligible
+
+
 def signal_from_closes(symbol, closes, price, change, volume):
     if len(closes)<55:return None
     e20=ema(closes,20); e50=ema(closes,50); rv=rsi(closes); mv=macd(closes)
@@ -59,11 +67,9 @@ def signal_from_closes(symbol, closes, price, change, volume):
 
 def scan_mexc():
     raw=get_json("https://api.mexc.com/api/v1/contract/ticker")
-    rows=raw.get("data") or []
-    rows=[x for x in rows if x.get("symbol","").endswith("_USDT")]
-    rows.sort(key=lambda x:float(x.get("amount24") or 0),reverse=True)
+    rows=select_scan_universe(raw.get("data") or [],"symbol","amount24")
     results=[]
-    for t in rows[:SCAN_LIMIT]:
+    for t in rows:
         sym=t["symbol"]
         try:
             q=urllib.parse.urlencode({"interval":"Min15"})
@@ -79,10 +85,9 @@ def scan_mexc():
 
 def scan_binance():
     tickers=get_json("https://fapi.binance.com/fapi/v1/ticker/24hr")
-    rows=[x for x in tickers if x.get("symbol","").endswith("USDT")]
-    rows.sort(key=lambda x:float(x.get("quoteVolume") or 0),reverse=True)
+    rows=select_scan_universe(tickers,"symbol","quoteVolume")
     results=[]
-    for t in rows[:SCAN_LIMIT]:
+    for t in rows:
         sym=t["symbol"]
         try:
             params=urllib.parse.urlencode({"symbol":sym,"interval":"15m","limit":100})
