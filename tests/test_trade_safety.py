@@ -95,6 +95,49 @@ class TradeSafetyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "INVALID_TRADE_STATE_TRANSITION"):
             worker.transition_trade_intent(intent["id"], "SUBMITTING")
 
+    def test_preflighted_intent_can_be_claimed_only_once(self):
+        intent, _ = worker.create_trade_intent(
+            "BTC_USDT", "LONG", "test-key-claim-0001", 60000, 62000
+        )
+        worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
+        first = worker.claim_trade_intent_for_submission(intent["id"])
+        second = worker.claim_trade_intent_for_submission(intent["id"])
+        self.assertTrue(first["claimed"])
+        self.assertEqual(first["status"], "SUBMITTING")
+        self.assertEqual(first["intent"]["external_oid"], intent["external_oid"])
+        self.assertFalse(second["claimed"])
+        self.assertEqual(second["status"], "SUBMITTING")
+
+    def test_execution_lifecycle_requires_fill_before_protection(self):
+        intent, _ = worker.create_trade_intent(
+            "ETH_USDT", "SHORT", "test-key-life-0001", 2100, 1900
+        )
+        worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
+        worker.claim_trade_intent_for_submission(intent["id"])
+        with self.assertRaisesRegex(ValueError, "INVALID_TRADE_STATE_TRANSITION"):
+            worker.transition_trade_intent(intent["id"], "PROTECTED")
+        filled = worker.transition_trade_intent(
+            intent["id"], "FILLED", order_id="order-1",
+            position_id="position-1", entry_price=2000
+        )
+        self.assertEqual(filled["status"], "FILLED")
+        protected = worker.transition_trade_intent(intent["id"], "PROTECTED")
+        self.assertEqual(protected["status"], "PROTECTED")
+
+    def test_submission_can_fail_without_retrying_same_intent(self):
+        intent, _ = worker.create_trade_intent(
+            "SOL_USDT", "LONG", "test-key-fail-0001", 90, 110
+        )
+        worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
+        worker.claim_trade_intent_for_submission(intent["id"])
+        failed = worker.transition_trade_intent(
+            intent["id"], "FAILED", error_code="UNKNOWN_ORDER_OUTCOME"
+        )
+        self.assertEqual(failed["status"], "FAILED")
+        retry = worker.claim_trade_intent_for_submission(intent["id"])
+        self.assertFalse(retry["claimed"])
+        self.assertEqual(retry["status"], "FAILED")
+
     def test_manual_only_build_contains_no_exchange_order_submitter(self):
         self.assertFalse(hasattr(worker, "mexc_private_post"))
         self.assertFalse(hasattr(worker, "execute_confirmed_trade"))
