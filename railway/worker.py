@@ -284,6 +284,27 @@ def list_trade_intents(limit=20):
         rows=con.execute("SELECT id,symbol,side,margin_usdt,leverage,status,order_id,position_id,entry_price,stop_loss,take_profit,error_code,created_at,updated_at FROM trade_intents ORDER BY created_at DESC LIMIT ?",(limit,)).fetchall()
         return [dict(x) for x in rows]
 
+def unresolved_execution_intents():
+    """Return intents requiring exchange reconciliation before another entry."""
+    with DB_LOCK, db_connect() as con:
+        rows=con.execute(
+            "SELECT id,symbol,side,status,external_oid,order_id,position_id "
+            "FROM trade_intents WHERE status IN ('SUBMITTING','FILLED') "
+            "ORDER BY created_at ASC"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def execution_recovery_gate():
+    """Fail closed while an earlier submission/fill has not reached verified protection."""
+    pending=unresolved_execution_intents()
+    if pending:
+        return {"ok":False,"error":"EXECUTION_RECOVERY_REQUIRED",
+                "unresolved_count":len(pending),
+                "unresolved_intent_ids":[x["id"] for x in pending]}
+    return {"ok":True,"unresolved_count":0}
+
+
 def get_live_order_switch():
     with DB_LOCK, db_connect() as con:
         row=con.execute("SELECT value FROM system_controls WHERE key='live_orders_enabled'").fetchone()
@@ -425,6 +446,8 @@ def trade_preflight(body):
     if not os.environ.get("MEXC_ACCESS_KEY") or not os.environ.get("MEXC_SECRET_KEY"):
         return {"ok":False,"error":"MEXC_API_KEYS_MISSING"}
     try:
+        recovery=execution_recovery_gate()
+        if not recovery.get("ok"): return recovery
         position_mode=configured_position_mode()
         assets=mexc_private_get("/api/v1/private/account/assets")
         positions=mexc_private_get("/api/v1/private/position/open_positions")
