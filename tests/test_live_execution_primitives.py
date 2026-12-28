@@ -41,6 +41,19 @@ class LiveExecutionTests(unittest.TestCase):
             self.assertEqual(post.call_args.args[1]["side"], 3)
             self.assertEqual(post.call_args.args[1]["externalOid"], "XTRA0123456789ABCDEF")
 
+    def test_external_oid_lookup_is_read_only_and_uses_exact_persisted_id(self):
+        with patch.object(live, "_signed_get", return_value={"orderId": "123"}) as get:
+            result = live.get_order_by_external_oid("BTC_USDT", "XTRA0123456789ABCDEF")
+            self.assertEqual(result["orderId"], "123")
+            self.assertEqual(
+                get.call_args.args[0],
+                "/api/v1/private/order/external/BTC_USDT/XTRA0123456789ABCDEF",
+            )
+        with patch.object(live, "_signed_get") as get:
+            with self.assertRaisesRegex(live.MexcExecutionError, "INVALID_ORDER_LOOKUP"):
+                live.get_order_by_external_oid("BTC/USDT", "bad-id")
+            get.assert_not_called()
+
     def test_tpsl_payload_is_position_scoped(self):
         with patch.dict(os.environ, {"XTRA_LIVE_TRADING": "1"}), \
              patch.object(live, "_signed_post", return_value=[{"id": 7}]) as post:
