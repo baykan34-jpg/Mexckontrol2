@@ -1,0 +1,81 @@
+"""Fail-closed orchestration for one already-claimed XTRA trade intent.
+
+All exchange operations are injected so the flow can be tested without live
+credentials or orders. This module is not wired to production HTTP routes.
+"""
+from typing import Callable, Any
+
+
+def execute_claimed_intent(
+    intent: dict,
+    *,
+    submit_entry: Callable[..., dict],
+    lookup_order: Callable[..., dict | None],
+    find_position: Callable[..., dict | None],
+    place_tpsl: Callable[..., Any],
+    verify_tpsl: Callable[..., dict],
+    mark_filled: Callable[..., Any],
+    mark_protected: Callable[..., Any],
+) -> dict:
+    """Submit once, reconcile uncertain outcomes, and protect the full live position.
+
+    A missing/ambiguous order outcome is left unresolved (SUBMITTING); the caller
+    must not retry. An open but unprotected position is reported explicitly and
+    left in FILLED for operator intervention, never falsely marked PROTECTED.
+    """
+    required = ("id", "symbol", "side", "external_oid", "stop_loss", "take_profit")
+    if not isinstance(intent, dict) or any(intent.get(k) in (None, "") for k in required):
+        return {"ok": False, "status": "INVALID_INTENT"}
+    if intent.get("status") != "SUBMITTING":
+        return {"ok": False, "status": "INTENT_NOT_CLAIMED"}
+
+    try:
+        try:
+            submitted = submit_entry(
+                symbol=intent["symbol"], side=intent["side"],
+                volume=intent.get("volume"), leverage=10, position_mode=intent.get("position_mode", 1),
+                external_oid=intent["external_oid"],
+            )
+            order_id = str(submitted["order_id"])
+            order = lookup_order(intent["symbol"], intent["external_oid"])
+        except Exception:
+            # Never blindly retry a market order after a timeout or ambiguous reply.
+            order = lookup_order(intent["symbol"], intent["external_oid"])
+            if not isinstance(order, dict):
+                return {"ok": False, "status": "SUBMISSION_OUTCOME_UNKNOWN", "retry_allowed": False}
+            order_id = str(order.get("orderId") or order.get("id") or "")
+        if not isinstance(order, dict):
+            return {"ok": False, "status": "ORDER_NOT_RECONCILED", "retry_allowed": False}
+        if int(order.get("state", 0)) != 3:
+            return {"ok": False, "status": "ORDER_NOT_FULLY_FILLED", "retry_allowed": False,
+                    "order_id": order_id, "exchange_state": order.get("state")}
+        deal_volume = float(order.get("dealVol") or 0)
+        avg_price = float(order.get("dealAvgPrice") or 0)
+        if deal_volume <= 0 or avg_price <= 0:
+            return {"ok": False, "status": "FILL_DATA_INVALID", "retry_allowed": False}
+        position = find_position(intent["symbol"], intent["side"], order)
+        if not isinstance(position, dict) or float(position.get("holdVol") or 0) <= 0:
+            return {"ok": False, "status": "POSITION_NOT_UNIQUELY_RECONCILED",
+                    "order_id": order_id, "retry_allowed": False}
+        position_volume = float(position["holdVol"])
+        mark_filled(order_id=order_id, position_id=str(position["positionId"]),
+                    entry_price=float(position.get("holdAvgPrice") or avg_price))
+        try:
+            place_tpsl(position_id=int(position["positionId"]), volume=position_volume,
+                       stop_loss=float(intent["stop_loss"]), take_profit=float(intent["take_profit"]))
+            verified = verify_tpsl(position, float(intent["stop_loss"]), float(intent["take_profit"]))
+        except Exception as exc:
+            return {"ok": False, "status": "UNPROTECTED_POSITION",
+                    "position_id": str(position["positionId"]), "volume": position_volume,
+                    "error": str(exc)[:120], "retry_allowed": False}
+        if not isinstance(verified, dict) or not verified.get("verified"):
+            return {"ok": False, "status": "UNPROTECTED_POSITION",
+                    "position_id": str(position["positionId"]), "volume": position_volume,
+                    "verification": verified, "retry_allowed": False}
+        mark_protected()
+        return {"ok": True, "status": "PROTECTED", "order_id": order_id,
+                "position_id": str(position["positionId"]), "volume": position_volume,
+                "entry_price": float(position.get("holdAvgPrice") or avg_price)}
+    except Exception as exc:
+        return {"ok": False, "status": "EXECUTION_FLOW_ERROR",
+                "error": str(exc)[:120], "retry_allowed": False}
