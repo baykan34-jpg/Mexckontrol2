@@ -51,13 +51,15 @@ def execute_claimed_intent(
             order_id = str(order.get("orderId") or order.get("id") or "")
         if not isinstance(order, dict):
             return {"ok": False, "status": "ORDER_NOT_RECONCILED", "retry_allowed": False}
-        if int(order.get("state", 0)) != 3:
-            return {"ok": False, "status": "ORDER_NOT_FULLY_FILLED", "retry_allowed": False,
-                    "order_id": order_id, "exchange_state": order.get("state")}
+        exchange_state = int(order.get("state", 0))
         deal_volume = float(order.get("dealVol") or 0)
         avg_price = float(order.get("dealAvgPrice") or 0)
-        if deal_volume <= 0 or avg_price <= 0:
-            return {"ok": False, "status": "FILL_DATA_INVALID", "retry_allowed": False}
+        if exchange_state not in (2, 3) or deal_volume <= 0 or avg_price <= 0:
+            return {"ok": False, "status": "ORDER_NOT_FILLED_OR_FILL_DATA_INVALID",
+                    "retry_allowed": False, "order_id": order_id,
+                    "exchange_state": exchange_state}
+        # Partial fills must be protected at their actual live position size.
+        # A zero-fill or cancelled order remains unresolved for operator review.
         position = find_position(intent["symbol"], intent["side"], order)
         if not isinstance(position, dict) or float(position.get("holdVol") or 0) <= 0:
             return {"ok": False, "status": "POSITION_NOT_UNIQUELY_RECONCILED",
@@ -107,14 +109,14 @@ def reconcile_claimed_intent(
         if not isinstance(order, dict):
             return {"ok": False, "status": "ORDER_NOT_RECONCILED", "retry_allowed": False}
         state = int(order.get("state", 0))
-        if state != 3:
-            return {"ok": False, "status": "ORDER_NOT_FULLY_FILLED",
-                    "exchange_state": state, "retry_allowed": False}
         deal_volume = float(order.get("dealVol") or 0)
         avg_price = float(order.get("dealAvgPrice") or 0)
         order_id = str(order.get("orderId") or order.get("id") or "")
-        if deal_volume <= 0 or avg_price <= 0 or not order_id:
-            return {"ok": False, "status": "FILL_DATA_INVALID", "retry_allowed": False}
+        if state not in (2, 3) or deal_volume <= 0 or avg_price <= 0 or not order_id:
+            return {"ok": False, "status": "ORDER_NOT_FILLED_OR_FILL_DATA_INVALID",
+                    "exchange_state": state, "retry_allowed": False}
+        # For partial fills, locate the actual open position and protect its
+        # entire current holdVol; never use the requested order volume.
         position = find_position(intent["symbol"], intent["side"], order)
         if not isinstance(position, dict) or float(position.get("holdVol") or 0) <= 0:
             return {"ok": False, "status": "POSITION_NOT_UNIQUELY_RECONCILED",
