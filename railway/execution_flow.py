@@ -6,6 +6,18 @@ credentials or orders. This module is not wired to production HTTP routes.
 from typing import Callable, Any
 
 
+def _handle_unprotected(callback, intent, position, reason):
+    """Invoke an injected emergency hook; never pretend an unprotected position is safe."""
+    if callback is None:
+        return {"triggered": False, "reason": "EMERGENCY_HANDLER_NOT_CONFIGURED"}
+    try:
+        result = callback(intent=intent, position=position, reason=reason)
+        return {"triggered": True, "result": result}
+    except Exception as exc:
+        return {"triggered": False, "reason": "EMERGENCY_HANDLER_FAILED",
+                "error": str(exc)[:120]}
+
+
 def execute_claimed_intent(
     intent: dict,
     *,
@@ -17,6 +29,7 @@ def execute_claimed_intent(
     verify_tpsl: Callable[..., dict],
     mark_filled: Callable[..., Any],
     mark_protected: Callable[..., Any],
+    on_unprotected: Callable[..., Any] | None = None,
 ) -> dict:
     """Submit once, reconcile uncertain outcomes, and protect the full live position.
 
@@ -72,13 +85,15 @@ def execute_claimed_intent(
                        stop_loss=float(intent["stop_loss"]), take_profit=float(intent["take_profit"]))
             verified = verify_tpsl(position, float(intent["stop_loss"]), float(intent["take_profit"]))
         except Exception as exc:
+            emergency = _handle_unprotected(on_unprotected, intent, position, str(exc)[:120])
             return {"ok": False, "status": "UNPROTECTED_POSITION",
                     "position_id": str(position["positionId"]), "volume": position_volume,
-                    "error": str(exc)[:120], "retry_allowed": False}
+                    "error": str(exc)[:120], "emergency_action": emergency, "retry_allowed": False}
         if not isinstance(verified, dict) or not verified.get("verified"):
+            emergency = _handle_unprotected(on_unprotected, intent, position, "TP_SL_VERIFICATION_FAILED")
             return {"ok": False, "status": "UNPROTECTED_POSITION",
                     "position_id": str(position["positionId"]), "volume": position_volume,
-                    "verification": verified, "retry_allowed": False}
+                    "verification": verified, "emergency_action": emergency, "retry_allowed": False}
         mark_protected()
         return {"ok": True, "status": "PROTECTED", "order_id": order_id,
                 "position_id": str(position["positionId"]), "volume": position_volume,
