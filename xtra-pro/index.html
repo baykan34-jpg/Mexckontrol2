@@ -237,7 +237,9 @@ async function loadCloudScanner(){
   const inFlight=(j.scanning&&progress.total>0)?progress.done:0;
   $('nScan').textContent=String(total+inFlight);
   const top=[...(mx.longs||[]).slice(0,2),...(mx.shorts||[]).slice(0,2),...(bn.longs||[]).slice(0,1),...(bn.shorts||[]).slice(0,1)].sort((a,b)=>b.score-a.score).slice(0,6);
-  $('cloudLeaders').textContent=(j.scanning&&progress.exchange?(progress.total>0?progress.exchange+' taranıyor: '+progress.done+'/'+progress.total+' · Hata '+progress.failed+' · ':' '+progress.exchange+' piyasa listesi alınıyor · '):'')+(top.length?'Öne çıkanlar: '+top.map(x=>x.symbol+' '+x.side+' ('+x.score+'/100)').join(' · '):(j.last_error?'Veri uyarısı: '+j.last_error):(j.scanning?'Sinyaller hesaplanıyor…':'Bir sonraki tarama bekleniyor…'));
+  const scanStatus=(j.scanning&&progress.exchange)?(progress.total>0?progress.exchange+' taranıyor: '+progress.done+'/'+progress.total+' · Hata '+progress.failed+' · ':progress.exchange+' piyasa listesi alınıyor · '):'';
+  const leaderText=top.length?'Öne çıkanlar: '+top.map(x=>x.symbol+' '+x.side+' ('+x.score+'/100)').join(' · '):(j.last_error?'Veri uyarısı: '+j.last_error:(j.scanning?'Sinyaller hesaplanıyor…':'Bir sonraki tarama bekleniyor…'));
+  $('cloudLeaders').textContent=scanStatus+leaderText;
  }catch(e){$('cloudState').textContent='BAĞLANTI BEKLİYOR';$('cloudState').style.color='var(--gold)';$('cloudSummary').textContent='Bulut tarayıcıya erişilemedi: '+e.message;}
 }
 loadCloudScanner();setInterval(loadCloudScanner,30000);
