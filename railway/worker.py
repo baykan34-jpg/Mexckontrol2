@@ -82,7 +82,8 @@ def scan_mexc():
             failed+=1
         time.sleep(max(0.08,float(os.environ.get("SCAN_REQUEST_DELAY_SECONDS","0.12"))))
     results.sort(key=lambda x:x["score"],reverse=True)
-    return {"scanned":len(rows)-failed,"contracts_total":len(rows),"failed":failed,"signals":len(results),"longs":[x for x in results if x["side"]=="LONG"],"shorts":[x for x in results if x["side"]=="SHORT"],"all":results}
+    longs=[x for x in results if x["side"]=="LONG"]; shorts=[x for x in results if x["side"]=="SHORT"]
+    return {"scanned":len(rows)-failed,"contracts_total":len(rows),"failed":failed,"signals":len(longs)+len(shorts),"longs":longs,"shorts":shorts,"all":results}
 
 def scan_binance():
     tickers=get_json("https://fapi.binance.com/fapi/v1/ticker/24hr")
@@ -100,7 +101,8 @@ def scan_binance():
             failed+=1
         time.sleep(max(0.08,float(os.environ.get("SCAN_REQUEST_DELAY_SECONDS","0.12"))))
     results.sort(key=lambda x:x["score"],reverse=True)
-    return {"scanned":len(rows)-failed,"contracts_total":len(rows),"failed":failed,"signals":len(results),"longs":[x for x in results if x["side"]=="LONG"],"shorts":[x for x in results if x["side"]=="SHORT"],"all":results}
+    longs=[x for x in results if x["side"]=="LONG"]; shorts=[x for x in results if x["side"]=="SHORT"]
+    return {"scanned":len(rows)-failed,"contracts_total":len(rows),"failed":failed,"signals":len(longs)+len(shorts),"longs":longs,"shorts":shorts,"all":results}
 
 def set_scanning_enabled(enabled):
     """Pause/resume new market scans only; never touches exchange positions or TP/SL."""
