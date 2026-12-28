@@ -237,6 +237,10 @@ def init_trade_db():
             key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)""")
         con.execute("INSERT OR IGNORE INTO system_controls(key,value,updated_at) VALUES('live_orders_enabled','0',?)",
                     (datetime.now(timezone.utc).isoformat(),))
+        con.execute("""CREATE TABLE IF NOT EXISTS emergency_incidents(
+            id TEXT PRIMARY KEY, intent_id TEXT NOT NULL, symbol TEXT NOT NULL,
+            position_id TEXT NOT NULL, volume REAL NOT NULL, reason TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'OPEN', created_at TEXT NOT NULL)""")
 
 def create_trade_intent(symbol,side,idempotency_key,stop_loss=None,take_profit=None):
     symbol=str(symbol).upper(); side=str(side).upper(); idem=str(idempotency_key).strip()
@@ -341,6 +345,33 @@ def disable_live_orders(reason="MANUAL_OR_SAFETY_STOP"):
     with DB_LOCK, db_connect() as con:
         con.execute("INSERT INTO system_controls(key,value,updated_at) VALUES('live_orders_enabled','0',?) ON CONFLICT(key) DO UPDATE SET value='0',updated_at=excluded.updated_at",(now,))
         con.execute("INSERT OR IGNORE INTO system_controls(key,value,updated_at) VALUES('last_kill_reason',?,?)",(str(reason)[:120],now))
+
+def trigger_unprotected_position_alert(*, intent, position, reason):
+    """Persist a critical unprotected-position incident and disable any new live entries."""
+    if not isinstance(intent, dict) or not isinstance(position, dict):
+        raise ValueError("EMERGENCY_CONTEXT_REQUIRED")
+    pid=str(position.get("positionId") or "")
+    symbol=str(position.get("symbol") or intent.get("symbol") or "").upper()
+    volume=float(position.get("holdVol") or 0)
+    if not pid or not symbol.endswith("_USDT") or volume <= 0:
+        raise ValueError("EMERGENCY_POSITION_INVALID")
+    now=datetime.now(timezone.utc).isoformat()
+    incident_id=str(uuid.uuid4())
+    disable_live_orders("UNPROTECTED_POSITION:"+symbol+":"+pid)
+    with DB_LOCK, db_connect() as con:
+        con.execute("""INSERT INTO emergency_incidents
+            (id,intent_id,symbol,position_id,volume,reason,status,created_at)
+            VALUES(?,?,?,?,?,?,'OPEN',?)""",
+            (incident_id,str(intent.get("id") or "unknown"),symbol,pid,volume,str(reason)[:160],now))
+    return {"incident_id":incident_id,"new_entries_disabled":True,
+            "alert_status":"PERSISTED_FOR_OPERATOR","automatic_close":False}
+
+
+def list_emergency_incidents():
+    with DB_LOCK, db_connect() as con:
+        rows=con.execute("SELECT * FROM emergency_incidents ORDER BY created_at DESC LIMIT 100").fetchall()
+        return [dict(row) for row in rows]
+
 
 def mexc_order_by_external_oid(symbol, external_oid):
     """Read-only reconciliation lookup after an uncertain order response."""
@@ -593,6 +624,11 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 msg=str(e); self.send_json({"ok":False,"error":msg if msg.startswith("MEXC_") else "MEXC_POSITION_READ_FAILED","orders_enabled":False})
             return
+        if self.path=="/api/emergency/incidents":
+            if not app_authorized(self.headers):
+                self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
+            self.send_json({"ok":True,"incidents":list_emergency_incidents()}); return
         if self.path=="/api/trade/intents":
             if not app_authorized(self.headers):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
