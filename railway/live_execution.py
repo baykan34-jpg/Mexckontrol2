@@ -70,8 +70,8 @@ def live_trading_enabled():
     return os.environ.get("XTRA_LIVE_TRADING", "").strip() == "1"
 
 
-def submit_market_entry(symbol, side, volume, leverage=10, position_mode=1):
-    """Submit one market entry. Caller owns preflight, locking and reconciliation."""
+def submit_market_entry(symbol, side, volume, leverage=10, position_mode=1, external_oid=None):
+    """Submit one market entry using the caller's persisted idempotency ID."""
     if not live_trading_enabled():
         raise MexcExecutionError("LIVE_TRADING_DISABLED")
     symbol = str(symbol).upper()
@@ -80,7 +80,9 @@ def submit_market_entry(symbol, side, volume, leverage=10, position_mode=1):
         raise MexcExecutionError("INVALID_ENTRY")
     if float(volume) <= 0 or int(leverage) != 10 or int(position_mode) not in (1, 2):
         raise MexcExecutionError("INVALID_ORDER_SIZE_OR_MODE")
-    external_oid = "XTRA" + uuid.uuid4().hex[:28]
+    external_oid = str(external_oid or ("XTRA" + uuid.uuid4().hex[:28])).strip()
+    if not external_oid.startswith("XTRA") or len(external_oid) > 32 or not external_oid.isalnum():
+        raise MexcExecutionError("INVALID_EXTERNAL_OID")
     payload = {
         "symbol": symbol,
         "price": "0",
