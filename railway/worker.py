@@ -8,7 +8,7 @@ PORT=int(os.environ.get("PORT","8080"))
 INTERVAL=int(os.environ.get("SCAN_INTERVAL_SECONDS","90"))
 SCAN_LIMIT=max(0,min(2000,int(os.environ.get("SCAN_LIMIT","0"))))
 LOCK=threading.Lock()
-STATE={"ok":True,"worker":"market_scanner","orders_enabled":False,"scanning":False,"scanning_enabled":True,"last_scan":None,"last_error":None,"exchanges":{}}
+STATE={"ok":True,"worker":"market_scanner","orders_enabled":False,"scanning":False,"scanning_enabled":True,"last_scan":None,"last_error":None,"scan_progress":{"exchange":None,"done":0,"total":0,"failed":0},"exchanges":{}}
 
 def get_json(url, timeout=12):
     req=urllib.request.Request(url,headers={"User-Agent":"XTRA-TRADE-PRO/1.0","Accept":"application/json"})
@@ -65,11 +65,16 @@ def signal_from_closes(symbol, closes, price, change, volume):
     elif score<=-35: side="SHORT"
     return {"symbol":symbol,"side":side,"score":abs(score),"price":price,"change24h":change,"rsi":round(rv,2) if rv is not None else None,"ema20":e20,"ema50":e50,"macd":mv,"volume24h":volume}
 
+def set_scan_progress(exchange, done, total, failed):
+    with LOCK:
+        STATE["scan_progress"]={"exchange":exchange,"done":done,"total":total,"failed":failed}
+
 def scan_mexc():
     raw=get_json("https://api.mexc.com/api/v1/contract/ticker")
     rows=select_scan_universe(raw.get("data") or [],"symbol","amount24")
     results=[]; failed=0
-    for t in rows:
+    set_scan_progress("MEXC",0,len(rows),0)
+    for index,t in enumerate(rows,1):
         sym=t["symbol"]
         try:
             q=urllib.parse.urlencode({"interval":"Min15"})
@@ -80,6 +85,8 @@ def scan_mexc():
             if sig: results.append(sig)
         except Exception:
             failed+=1
+        set_scan_progress("MEXC",index,len(rows),failed)
+        set_scan_progress("Binance",index,len(rows),failed)
         time.sleep(max(0.08,float(os.environ.get("SCAN_REQUEST_DELAY_SECONDS","0.12"))))
     results.sort(key=lambda x:x["score"],reverse=True)
     longs=[x for x in results if x["side"]=="LONG"]; shorts=[x for x in results if x["side"]=="SHORT"]
@@ -89,7 +96,8 @@ def scan_binance():
     tickers=get_json("https://fapi.binance.com/fapi/v1/ticker/24hr")
     rows=select_scan_universe(tickers,"symbol","quoteVolume")
     results=[]; failed=0
-    for t in rows:
+    set_scan_progress("Binance",0,len(rows),0)
+    for index,t in enumerate(rows,1):
         sym=t["symbol"]
         try:
             params=urllib.parse.urlencode({"symbol":sym,"interval":"15m","limit":100})
@@ -125,6 +133,7 @@ def scan_loop():
             continue
         with LOCK: STATE["scanning"]=True
         errors=[]
+        set_scan_progress("MEXC",0,0,0)
         for name,fn in (("mexc",scan_mexc),("binance",scan_binance)):
             try:
                 result=fn()
@@ -134,6 +143,7 @@ def scan_loop():
             STATE["last_scan"]=datetime.now(timezone.utc).isoformat()
             STATE["last_error"]="; ".join(errors) if errors else None
             STATE["scanning"]=False
+            STATE["scan_progress"]={"exchange":None,"done":0,"total":0,"failed":0}
         time.sleep(max(30,INTERVAL))
 
 import hmac, hashlib
