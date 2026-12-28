@@ -68,7 +68,7 @@ def signal_from_closes(symbol, closes, price, change, volume):
 def scan_mexc():
     raw=get_json("https://api.mexc.com/api/v1/contract/ticker")
     rows=select_scan_universe(raw.get("data") or [],"symbol","amount24")
-    results=[]
+    results=[]; failed=0
     for t in rows:
         sym=t["symbol"]
         try:
@@ -78,15 +78,16 @@ def scan_mexc():
             price=float(t.get("lastPrice") or 0); change=float(t.get("riseFallRate") or 0)*100
             sig=signal_from_closes(sym,closes,price,change,float(t.get("amount24") or 0))
             if sig: results.append(sig)
-        except Exception: continue
-        time.sleep(0.12)
+        except Exception:
+            failed+=1
+        time.sleep(max(0.08,float(os.environ.get("SCAN_REQUEST_DELAY_SECONDS","0.12"))))
     results.sort(key=lambda x:x["score"],reverse=True)
-    return {"scanned":len(results),"longs":[x for x in results if x["side"]=="LONG"],"shorts":[x for x in results if x["side"]=="SHORT"],"all":results}
+    return {"scanned":len(rows)-failed,"contracts_total":len(rows),"failed":failed,"signals":len(results),"longs":[x for x in results if x["side"]=="LONG"],"shorts":[x for x in results if x["side"]=="SHORT"],"all":results}
 
 def scan_binance():
     tickers=get_json("https://fapi.binance.com/fapi/v1/ticker/24hr")
     rows=select_scan_universe(tickers,"symbol","quoteVolume")
-    results=[]
+    results=[]; failed=0
     for t in rows:
         sym=t["symbol"]
         try:
@@ -95,10 +96,11 @@ def scan_binance():
             closes=[float(x[4]) for x in candles]
             sig=signal_from_closes(sym,closes,float(t.get("lastPrice") or 0),float(t.get("priceChangePercent") or 0),float(t.get("quoteVolume") or 0))
             if sig: results.append(sig)
-        except Exception: continue
-        time.sleep(0.08)
+        except Exception:
+            failed+=1
+        time.sleep(max(0.08,float(os.environ.get("SCAN_REQUEST_DELAY_SECONDS","0.12"))))
     results.sort(key=lambda x:x["score"],reverse=True)
-    return {"scanned":len(results),"longs":[x for x in results if x["side"]=="LONG"],"shorts":[x for x in results if x["side"]=="SHORT"],"all":results}
+    return {"scanned":len(rows)-failed,"contracts_total":len(rows),"failed":failed,"signals":len(results),"longs":[x for x in results if x["side"]=="LONG"],"shorts":[x for x in results if x["side"]=="SHORT"],"all":results}
 
 def set_scanning_enabled(enabled):
     """Pause/resume new market scans only; never touches exchange positions or TP/SL."""
