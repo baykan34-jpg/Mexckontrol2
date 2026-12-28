@@ -194,9 +194,9 @@ async function loadCloudScanner(){
   const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/signals',{cache:'no-store'});
   if(!r.ok)throw Error('HTTP '+r.status);
   const j=await r.json(),mx=j.exchanges?.mexc||{},bn=j.exchanges?.binance||{};
-  const total=(mx.scanned||0)+(bn.scanned||0);
+  const total=(mx.scanned||0)+(bn.scanned||0),contracts=(mx.contracts_total||mx.scanned||0)+(bn.contracts_total||bn.scanned||0),failed=(mx.failed||0)+(bn.failed||0),signals=(mx.signals||((mx.longs||[]).length+(mx.shorts||[]).length))+(bn.signals||((bn.longs||[]).length+(bn.shorts||[]).length));
   $('cloudState').textContent='● BAĞLI';$('cloudState').style.color='var(--green)';
-  $('cloudSummary').textContent='Son tarama: '+(j.last_scan?new Date(j.last_scan).toLocaleTimeString('tr-TR'):'hazırlanıyor')+' · MEXC '+(mx.scanned||0)+' · Binance '+(bn.scanned||0)+' · Toplam '+total+' parite';
+  $('cloudSummary').textContent='Son tarama: '+(j.last_scan?new Date(j.last_scan).toLocaleTimeString('tr-TR'):'hazırlanıyor')+' · MEXC '+(mx.scanned||0)+' · Binance '+(bn.scanned||0)+' · Başarılı '+total+'/'+contracts+' · Hata '+failed+' · Sinyal '+signals;
   const top=[...(mx.longs||[]).slice(0,2),...(mx.shorts||[]).slice(0,2),...(bn.longs||[]).slice(0,1),...(bn.shorts||[]).slice(0,1)].sort((a,b)=>b.score-a.score).slice(0,6);
   $('cloudLeaders').textContent=top.length?'Öne çıkanlar: '+top.map(x=>x.symbol+' '+x.side+' ('+x.score+'/100)').join(' · '):(j.last_error?'Veri uyarısı: '+j.last_error:'Sinyaller hesaplanıyor…');
  }catch(e){$('cloudState').textContent='BAĞLANTI BEKLİYOR';$('cloudState').style.color='var(--gold)';$('cloudSummary').textContent='Bulut tarayıcıya erişilemedi: '+e.message;}
