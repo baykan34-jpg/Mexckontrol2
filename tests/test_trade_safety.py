@@ -86,6 +86,28 @@ class TradeSafetyTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "MEXC_POSITION_MODE_NOT_CONFIGURED"):
                 worker.configured_position_mode()
 
+    def test_unprotected_position_creates_durable_emergency_incident_and_killswitch(self):
+        intent={"id":"intent-emergency-1","symbol":"BTC_USDT"}
+        position={"positionId":987,"symbol":"BTC_USDT","holdVol":0.25}
+        result=worker.trigger_unprotected_position_alert(
+            intent=intent, position=position, reason="TP_SL_VERIFICATION_FAILED"
+        )
+        self.assertTrue(result["new_entries_disabled"])
+        self.assertFalse(worker.get_live_order_switch())
+        incidents=worker.list_emergency_incidents()
+        self.assertEqual(len(incidents),1)
+        self.assertEqual(incidents[0]["position_id"],"987")
+        self.assertEqual(incidents[0]["volume"],0.25)
+        self.assertEqual(incidents[0]["status"],"OPEN")
+        self.assertEqual(result["automatic_close"],False)
+
+    def test_emergency_incident_rejects_invalid_position(self):
+        with self.assertRaisesRegex(ValueError,"EMERGENCY_POSITION_INVALID"):
+            worker.trigger_unprotected_position_alert(
+                intent={"id":"bad"}, position={"positionId":0,"symbol":"BTC_USDT","holdVol":0},
+                reason="invalid"
+            )
+
     def test_live_switch_fails_closed(self):
         self.assertFalse(worker.get_live_order_switch())
 
