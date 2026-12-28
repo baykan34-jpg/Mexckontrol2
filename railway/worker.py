@@ -133,19 +133,31 @@ def scan_loop():
         if not enabled:
             time.sleep(max(5,min(30,INTERVAL)))
             continue
-        with LOCK: STATE["scanning"]=True
+        with LOCK:
+            STATE["scanning"]=True
+            STATE["scan_started_at"]=datetime.now(timezone.utc).isoformat()
+            STATE["last_error"]=None
+        print("[scanner] cycle started",flush=True)
         errors=[]
-        set_scan_progress("MEXC",0,0,0)
         for name,fn in (("mexc",scan_mexc),("binance",scan_binance)):
             try:
+                print("[scanner] "+name+" started",flush=True)
                 result=fn()
                 with LOCK: STATE["exchanges"][name]=result
-            except Exception as e: errors.append(name+": "+str(e)[:180])
+                print("[scanner] "+name+" complete scanned="+str(result.get("scanned",0))+" total="+str(result.get("contracts_total",0))+" failed="+str(result.get("failed",0))+" signals="+str(result.get("signals",0)),flush=True)
+            except Exception as e:
+                message=name+": "+str(e)[:180]
+                errors.append(message)
+                with LOCK:
+                    STATE["last_error"]="; ".join(errors)
+                    STATE["scan_progress"]={"exchange":name.upper(),"done":0,"total":0,"failed":1}
+                print("[scanner] "+message,flush=True)
         with LOCK:
             STATE["last_scan"]=datetime.now(timezone.utc).isoformat()
             STATE["last_error"]="; ".join(errors) if errors else None
             STATE["scanning"]=False
             STATE["scan_progress"]={"exchange":None,"done":0,"total":0,"failed":0}
+        print("[scanner] cycle complete errors="+str(len(errors)),flush=True)
         time.sleep(max(30,INTERVAL))
 
 import hmac, hashlib
