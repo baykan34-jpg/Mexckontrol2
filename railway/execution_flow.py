@@ -84,3 +84,63 @@ def execute_claimed_intent(
     except Exception as exc:
         return {"ok": False, "status": "EXECUTION_FLOW_ERROR",
                 "error": str(exc)[:120], "retry_allowed": False}
+
+
+def reconcile_claimed_intent(
+    intent: dict,
+    *,
+    lookup_order: Callable[..., dict | None],
+    find_position: Callable[..., dict | None],
+    place_tpsl: Callable[..., Any],
+    verify_tpsl: Callable[..., dict],
+    mark_filled: Callable[..., Any],
+    mark_protected: Callable[..., Any],
+) -> dict:
+    """Recover a previously submitted intent without ever submitting a second order."""
+    required = ("id", "symbol", "side", "external_oid", "stop_loss", "take_profit")
+    if not isinstance(intent, dict) or any(intent.get(k) in (None, "") for k in required):
+        return {"ok": False, "status": "INVALID_INTENT"}
+    if intent.get("status") not in ("SUBMITTING", "FILLED"):
+        return {"ok": False, "status": "INTENT_NOT_RECOVERABLE"}
+    try:
+        order = lookup_order(intent["symbol"], intent["external_oid"])
+        if not isinstance(order, dict):
+            return {"ok": False, "status": "ORDER_NOT_RECONCILED", "retry_allowed": False}
+        state = int(order.get("state", 0))
+        if state != 3:
+            return {"ok": False, "status": "ORDER_NOT_FULLY_FILLED",
+                    "exchange_state": state, "retry_allowed": False}
+        deal_volume = float(order.get("dealVol") or 0)
+        avg_price = float(order.get("dealAvgPrice") or 0)
+        order_id = str(order.get("orderId") or order.get("id") or "")
+        if deal_volume <= 0 or avg_price <= 0 or not order_id:
+            return {"ok": False, "status": "FILL_DATA_INVALID", "retry_allowed": False}
+        position = find_position(intent["symbol"], intent["side"], order)
+        if not isinstance(position, dict) or float(position.get("holdVol") or 0) <= 0:
+            return {"ok": False, "status": "POSITION_NOT_UNIQUELY_RECONCILED",
+                    "retry_allowed": False}
+        position_id = str(position["positionId"])
+        volume = float(position["holdVol"])
+        if intent.get("status") == "SUBMITTING":
+            mark_filled(order_id=order_id, position_id=position_id,
+                        entry_price=float(position.get("holdAvgPrice") or avg_price))
+        try:
+            place_tpsl(position_id=int(position["positionId"]), volume=volume,
+                       stop_loss=float(intent["stop_loss"]),
+                       take_profit=float(intent["take_profit"]))
+            verified = verify_tpsl(position, float(intent["stop_loss"]),
+                                   float(intent["take_profit"]))
+        except Exception as exc:
+            return {"ok": False, "status": "UNPROTECTED_POSITION",
+                    "position_id": position_id, "volume": volume,
+                    "error": str(exc)[:120], "retry_allowed": False}
+        if not isinstance(verified, dict) or not verified.get("verified"):
+            return {"ok": False, "status": "UNPROTECTED_POSITION",
+                    "position_id": position_id, "volume": volume,
+                    "verification": verified, "retry_allowed": False}
+        mark_protected()
+        return {"ok": True, "status": "PROTECTED", "order_id": order_id,
+                "position_id": position_id, "volume": volume}
+    except Exception as exc:
+        return {"ok": False, "status": "RECOVERY_ERROR",
+                "error": str(exc)[:120], "retry_allowed": False}
