@@ -71,9 +71,10 @@ class ExecutionFlowTests(unittest.TestCase):
         self.protected.assert_not_called()
 
     def test_partial_or_nonfilled_order_does_not_claim_position_protected(self):
-        self.order["state"] = 2
+        self.order["state"] = 1
+        self.order["dealVol"] = 0
         result = self.run_flow()
-        self.assertEqual(result["status"], "ORDER_NOT_FULLY_FILLED")
+        self.assertEqual(result["status"], "ORDER_NOT_FILLED_OR_FILL_DATA_INVALID")
         self.find.assert_not_called()
         self.place.assert_not_called()
 
@@ -109,6 +110,35 @@ class ExecutionFlowTests(unittest.TestCase):
         result = self.run_flow()
         self.assertEqual(result["status"], "INTENT_NOT_CLAIMED")
         self.submit.assert_not_called()
+
+
+    def test_partial_fill_protects_actual_open_position_volume(self):
+        self.order["state"] = 2
+        self.order["dealVol"] = 0.004
+        self.position["holdVol"] = 0.004
+        result = self.run_flow()
+        self.assertEqual(result["status"], "PROTECTED")
+        self.assertEqual(result["volume"], 0.004)
+        self.place.assert_called_once_with(
+            position_id=77, volume=0.004, stop_loss=60000.0, take_profit=62000.0
+        )
+        self.protected.assert_called_once()
+
+    def test_recovery_protects_partial_fill_actual_position_volume(self):
+        self.order["state"] = 2
+        self.order["dealVol"] = 0.003
+        self.position["holdVol"] = 0.003
+        result = flow.reconcile_claimed_intent(
+            self.intent, lookup_order=self.lookup, find_position=self.find,
+            place_tpsl=self.place, verify_tpsl=self.verify,
+            mark_filled=self.filled, mark_protected=self.protected,
+        )
+        self.assertEqual(result["status"], "PROTECTED")
+        self.assertEqual(result["volume"], 0.003)
+        self.submit.assert_not_called()
+        self.place.assert_called_once_with(
+            position_id=77, volume=0.003, stop_loss=60000.0, take_profit=62000.0
+        )
 
 
 if __name__ == "__main__":
