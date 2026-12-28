@@ -77,6 +77,33 @@ class ExecutionFlowTests(unittest.TestCase):
         self.find.assert_not_called()
         self.place.assert_not_called()
 
+
+    def test_recovery_reconciles_existing_fill_without_submitting(self):
+        result = flow.reconcile_claimed_intent(
+            self.intent, lookup_order=self.lookup, find_position=self.find,
+            place_tpsl=self.place, verify_tpsl=self.verify,
+            mark_filled=self.filled, mark_protected=self.protected,
+        )
+        self.assertEqual(result["status"], "PROTECTED")
+        self.submit.assert_not_called()
+        self.lookup.assert_called_once_with("BTC_USDT", self.intent["external_oid"])
+        self.place.assert_called_once_with(
+            position_id=77, volume=0.01, stop_loss=60000.0, take_profit=62000.0
+        )
+        self.filled.assert_called_once()
+        self.protected.assert_called_once()
+
+    def test_recovery_does_not_submit_when_order_is_still_unresolved(self):
+        self.lookup.return_value = None
+        result = flow.reconcile_claimed_intent(
+            self.intent, lookup_order=self.lookup, find_position=self.find,
+            place_tpsl=self.place, verify_tpsl=self.verify,
+            mark_filled=self.filled, mark_protected=self.protected,
+        )
+        self.assertEqual(result["status"], "ORDER_NOT_RECONCILED")
+        self.submit.assert_not_called()
+        self.place.assert_not_called()
+
     def test_only_claimed_intents_can_execute(self):
         self.intent["status"] = "PREFLIGHTED"
         result = self.run_flow()
