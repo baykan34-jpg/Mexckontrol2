@@ -20,6 +20,17 @@ class TradeSafetyTests(unittest.TestCase):
         self.tmp.cleanup()
 
 
+    def test_scan_universe_includes_all_usdt_contracts_by_default(self):
+        rows=[{"symbol":"BTC_USDT","amount24":10},{"symbol":"ETH_USDT","amount24":30},{"symbol":"ABC_BTC","amount24":100}]
+        selected=worker.select_scan_universe(rows,"symbol","amount24",limit=0)
+        self.assertEqual([x["symbol"] for x in selected],["ETH_USDT","BTC_USDT"])
+
+    def test_scan_universe_respects_explicit_limit(self):
+        rows=[{"symbol":"BTC_USDT","amount24":10},{"symbol":"ETH_USDT","amount24":30}]
+        selected=worker.select_scan_universe(rows,"symbol","amount24",limit=1)
+        self.assertEqual(len(selected),1)
+        self.assertEqual(selected[0]["symbol"],"ETH_USDT")
+
     def test_scan_pause_does_not_touch_positions_or_tpsl(self):
         result=worker.set_scanning_enabled(False)
         self.assertFalse(result["scanning_enabled"])
