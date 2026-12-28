@@ -10,7 +10,7 @@ SCAN_LIMIT=max(0,min(2000,int(os.environ.get("SCAN_LIMIT","0"))))
 LOCK=threading.Lock()
 STATE={"ok":True,"worker":"market_scanner","orders_enabled":False,"scanning":False,"scanning_enabled":True,"last_scan":None,"last_error":None,"scan_progress":{"exchange":None,"done":0,"total":0,"failed":0},"exchanges":{}}
 
-def get_json(url, timeout=12):
+def get_json(url, timeout=8):
     req=urllib.request.Request(url,headers={"User-Agent":"XTRA-TRADE-PRO/1.0","Accept":"application/json"})
     with urllib.request.urlopen(req,timeout=timeout) as r: return json.loads(r.read().decode())
 
@@ -71,15 +71,16 @@ def set_scan_progress(exchange, done, total, failed):
 
 def scan_mexc():
     set_scan_progress("MEXC",0,0,0)
-    raw=get_json("https://contract.mexc.com/api/v1/contract/ticker")
+    raw=get_json("https://contract.mexc.com/api/v1/contract/ticker",timeout=8)
     rows=select_scan_universe(raw.get("data") or [],"symbol","amount24")
+    print("[scanner] MEXC ticker list received contracts="+str(len(rows)),flush=True)
     results=[]; failed=0
     set_scan_progress("MEXC",0,len(rows),0)
     for index,t in enumerate(rows,1):
         sym=t["symbol"]
         try:
             q=urllib.parse.urlencode({"interval":"Min15"})
-            k=get_json("https://contract.mexc.com/api/v1/contract/kline/"+urllib.parse.quote(sym,safe="_")+"?"+q)
+            k=get_json("https://contract.mexc.com/api/v1/contract/kline/"+urllib.parse.quote(sym,safe="_")+"?"+q,timeout=5)
             d=k.get("data") or {}; closes=[float(x) for x in d.get("close",[])]
             price=float(t.get("lastPrice") or 0); change=float(t.get("riseFallRate") or 0)*100
             sig=signal_from_closes(sym,closes,price,change,float(t.get("amount24") or 0))
@@ -87,6 +88,8 @@ def scan_mexc():
         except Exception:
             failed+=1
         set_scan_progress("MEXC",index,len(rows),failed)
+        if index==1 or index%25==0 or index==len(rows):
+            print("[scanner] MEXC progress "+str(index)+"/"+str(len(rows))+" failed="+str(failed),flush=True)
         time.sleep(max(0.08,float(os.environ.get("SCAN_REQUEST_DELAY_SECONDS","0.12"))))
     results.sort(key=lambda x:x["score"],reverse=True)
     longs=[x for x in results if x["side"]=="LONG"]; shorts=[x for x in results if x["side"]=="SHORT"]
@@ -94,21 +97,24 @@ def scan_mexc():
 
 def scan_binance():
     set_scan_progress("Binance",0,0,0)
-    tickers=get_json("https://fapi.binance.com/fapi/v1/ticker/24hr")
+    tickers=get_json("https://fapi.binance.com/fapi/v1/ticker/24hr",timeout=8)
     rows=select_scan_universe(tickers,"symbol","quoteVolume")
+    print("[scanner] Binance ticker list received contracts="+str(len(rows)),flush=True)
     results=[]; failed=0
     set_scan_progress("Binance",0,len(rows),0)
     for index,t in enumerate(rows,1):
         sym=t["symbol"]
         try:
             params=urllib.parse.urlencode({"symbol":sym,"interval":"15m","limit":100})
-            candles=get_json("https://fapi.binance.com/fapi/v1/klines?"+params)
+            candles=get_json("https://fapi.binance.com/fapi/v1/klines?"+params,timeout=5)
             closes=[float(x[4]) for x in candles]
             sig=signal_from_closes(sym,closes,float(t.get("lastPrice") or 0),float(t.get("priceChangePercent") or 0),float(t.get("quoteVolume") or 0))
             if sig: results.append(sig)
         except Exception:
             failed+=1
         set_scan_progress("Binance",index,len(rows),failed)
+        if index==1 or index%25==0 or index==len(rows):
+            print("[scanner] Binance progress "+str(index)+"/"+str(len(rows))+" failed="+str(failed),flush=True)
         time.sleep(max(0.08,float(os.environ.get("SCAN_REQUEST_DELAY_SECONDS","0.12"))))
     results.sort(key=lambda x:x["score"],reverse=True)
     longs=[x for x in results if x["side"]=="LONG"]; shorts=[x for x in results if x["side"]=="SHORT"]
