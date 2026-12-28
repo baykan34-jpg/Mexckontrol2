@@ -112,6 +112,20 @@ class ExecutionFlowTests(unittest.TestCase):
         self.submit.assert_not_called()
 
 
+    def test_unprotected_position_invokes_emergency_handler(self):
+        emergency = Mock(return_value={"new_entries_paused": True, "alerted": True})
+        self.verify.return_value = {"verified": False, "status": "TP_SL_MISSING_OR_PARTIAL"}
+        result = flow.execute_claimed_intent(
+            self.intent, calculate_volume=self.sizing, submit_entry=self.submit,
+            lookup_order=self.lookup, find_position=self.find, place_tpsl=self.place,
+            verify_tpsl=self.verify, mark_filled=self.filled,
+            mark_protected=self.protected, on_unprotected=emergency,
+        )
+        self.assertEqual(result["status"], "UNPROTECTED_POSITION")
+        self.assertTrue(result["emergency_action"]["triggered"])
+        emergency.assert_called_once()
+        self.protected.assert_not_called()
+
     def test_partial_fill_protects_actual_open_position_volume(self):
         self.order["state"] = 2
         self.order["dealVol"] = 0.004
