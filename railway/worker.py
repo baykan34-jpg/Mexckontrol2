@@ -235,13 +235,13 @@ def create_trade_intent(symbol,side,idempotency_key,stop_loss=None,take_profit=N
 
 TRADE_TRANSITIONS={
     "AWAITING_CONFIRMATION":{"PREFLIGHTED","CANCELLED"},
-    "PREFLIGHTED":{"AWAITING_CONFIRMATION","CANCELLED"},
-    "SUBMITTING":set(),"FILLED":set(),"PROTECTED":set(),
+    "PREFLIGHTED":{"AWAITING_CONFIRMATION","SUBMITTING","CANCELLED"},
+    "SUBMITTING":{"FILLED","FAILED"},"FILLED":{"PROTECTED","FAILED"},"PROTECTED":set(),
     "FAILED":set(),"CANCELLED":set()
 }
 
 def transition_trade_intent(intent_id,new_status,*,error_code=None,order_id=None,position_id=None,entry_price=None):
-    """Atomic, monotonic state transition. Live submission remains separately fail-closed."""
+    """Atomic, monotonic lifecycle transition; callers must persist submission identity first."""
     now=datetime.now(timezone.utc).isoformat()
     with DB_LOCK, db_connect() as con:
         row=con.execute("SELECT * FROM trade_intents WHERE id=?",(str(intent_id),)).fetchone()
@@ -255,6 +255,28 @@ def transition_trade_intent(intent_id,new_status,*,error_code=None,order_id=None
         if con.total_changes<1: raise RuntimeError("TRADE_STATE_UPDATE_CONFLICT")
         updated=con.execute("SELECT * FROM trade_intents WHERE id=?",(str(intent_id),)).fetchone()
         return dict(updated)
+
+def claim_trade_intent_for_submission(intent_id):
+    """Atomically claim one preflighted intent before any network request.
+
+    BEGIN IMMEDIATE serializes competing workers. The persisted external_oid is
+    returned to the sole claimant and must be used for exchange reconciliation.
+    """
+    now=datetime.now(timezone.utc).isoformat()
+    with DB_LOCK, db_connect() as con:
+        con.execute("BEGIN IMMEDIATE")
+        row=con.execute("SELECT * FROM trade_intents WHERE id=?",(str(intent_id),)).fetchone()
+        if not row: raise ValueError("TRADE_INTENT_NOT_FOUND")
+        if row["status"]!="PREFLIGHTED":
+            return {"claimed":False,"status":row["status"],"intent":dict(row)}
+        if not row["external_oid"] or not str(row["external_oid"]).startswith("XTRA"):
+            raise RuntimeError("PERSISTED_EXTERNAL_OID_MISSING")
+        cur=con.execute("""UPDATE trade_intents SET status='SUBMITTING',updated_at=?
+            WHERE id=? AND status='PREFLIGHTED'""",(now,str(intent_id)))
+        if cur.rowcount!=1:
+            return {"claimed":False,"status":"CLAIM_CONFLICT","intent":None}
+        claimed=con.execute("SELECT * FROM trade_intents WHERE id=?",(str(intent_id),)).fetchone()
+        return {"claimed":True,"status":"SUBMITTING","intent":dict(claimed)}
 
 def list_trade_intents(limit=20):
     limit=max(1,min(100,int(limit)))
