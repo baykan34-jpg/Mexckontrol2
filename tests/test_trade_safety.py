@@ -19,6 +19,21 @@ class TradeSafetyTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+
+    def test_scan_pause_does_not_touch_positions_or_tpsl(self):
+        result=worker.set_scanning_enabled(False)
+        self.assertFalse(result["scanning_enabled"])
+        self.assertTrue(result["positions_untouched"])
+        self.assertTrue(result["tpsl_untouched"])
+        self.assertFalse(worker.STATE["scanning"])
+
+    def test_scan_resume_only_reenables_scanning(self):
+        worker.set_scanning_enabled(False)
+        result=worker.set_scanning_enabled(True)
+        self.assertTrue(result["scanning_enabled"])
+        self.assertTrue(result["positions_untouched"])
+        self.assertTrue(result["tpsl_untouched"])
+
     def test_only_active_nonzero_positions_count_toward_limit(self):
         rows=[
             {"symbol":"BTC_USDT","state":1,"holdVol":2},
