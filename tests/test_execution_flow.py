@@ -23,6 +23,7 @@ class ExecutionFlowTests(unittest.TestCase):
             "positionId": 77, "symbol": "BTC_USDT", "positionType": 1,
             "holdVol": 0.01, "holdAvgPrice": 61000,
         }
+        self.sizing = Mock(return_value={"volume": "0.01"})
         self.submit = Mock(return_value={"order_id": "order-1"})
         self.lookup = Mock(return_value=self.order)
         self.find = Mock(return_value=self.position)
@@ -33,7 +34,7 @@ class ExecutionFlowTests(unittest.TestCase):
 
     def run_flow(self):
         return flow.execute_claimed_intent(
-            self.intent, submit_entry=self.submit, lookup_order=self.lookup,
+            self.intent, calculate_volume=self.sizing, submit_entry=self.submit, lookup_order=self.lookup,
             find_position=self.find, place_tpsl=self.place, verify_tpsl=self.verify,
             mark_filled=self.filled, mark_protected=self.protected,
         )
@@ -42,6 +43,9 @@ class ExecutionFlowTests(unittest.TestCase):
         result = self.run_flow()
         self.assertTrue(result["ok"])
         self.assertEqual(result["status"], "PROTECTED")
+        self.submit.assert_called_once_with(symbol="BTC_USDT", side="LONG", volume="0.01",
+                                            leverage=10, position_mode=1,
+                                            external_oid=self.intent["external_oid"])
         self.place.assert_called_once_with(
             position_id=77, volume=0.01, stop_loss=60000.0, take_profit=62000.0
         )
