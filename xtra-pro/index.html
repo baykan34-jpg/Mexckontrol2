@@ -61,6 +61,7 @@ body{background:#080f1a;padding-bottom:88px;padding-top:env(safe-area-inset-top)
  <a href="https://railway.com/project/b29fbc99-cdc4-4d6c-9f81-f4c092c76956/service/a30973ad-ebf8-4323-a2a5-49fdffd6dd05?environmentId=c0c126d4-6079-4a11-a2fe-635524a1c4ec" target="_blank" rel="noopener" style="color:#6ff0c5">RAILWAY SERVİSİNİ AÇ ↗</a>
 </div>
 <div class="section" id="portfolio"><h2>Portföy</h2><span class="hint">GERÇEK EMİR: KAPALI</span></div>
+<div class="section" id="emergency-heading"><h2>Acil durum kayıtları</h2><button onclick="loadEmergencyIncidents()">Yenile</button></div><div class="card" id="emergencyPanel"><div class="meta" id="emergencySummary">TP/SL koruması eksik pozisyon bildirimleri burada gösterilir.</div><div id="emergencyIncidents" class="list" style="margin-top:8px"><div class="empty">Kayıtlar bekleniyor.</div></div></div>
 <div class="section"><h2>Gerçek MEXC pozisyonları</h2><button onclick="loadMexcPositions()">Yenile</button></div><div id="mexcPositions" class="list"><div class="empty">Bulut anahtarı kaydedildiğinde MEXC pozisyonları burada görüntülenir.</div></div>
 <div class="sim"><div><div class="hint">Sanal bakiye</div><b id="balance" style="font-size:21px">1,000.00 USDT</b></div><button onclick="resetPaper()">Sıfırla</button></div>
 <div class="section"><h2>Açık simülasyonlar</h2><span class="hint" id="openCount">0 pozisyon</span></div><div id="positions" class="list"><div class="empty">Henüz sanal işlem yok.</div></div>
@@ -153,6 +154,18 @@ async function submitCloudPreflight(){
 function getAppToken(){return localStorage.getItem('xtraAppToken')||''}
 function saveAppToken(){const v=$('appToken').value.trim();if(v.length<32){alert('Geçerli bulut erişim anahtarını gir.');return}localStorage.setItem('xtraAppToken',v);$('appTokenState').textContent='Anahtar bu cihazda kaydedildi.';loadMexcAccountStatus()}
 $('appToken').value=getAppToken();
+async function loadEmergencyIncidents(){
+ const box=$('emergencyIncidents'),summary=$('emergencySummary');
+ if(!box||!summary)return;
+ if(!getAppToken()){summary.textContent='Acil durum kayıtları için önce bulut erişim anahtarını kaydet.';return;}
+ try{
+  const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/emergency/incidents',{cache:'no-store',headers:{'X-XTRA-Token':getAppToken()}});
+  const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'Acil durum kayıtları okunamadı');
+  const items=j.incidents||[];
+  summary.textContent=items.length+' kayıt · Açık: '+items.filter(x=>x.status==='OPEN').length;
+  box.innerHTML=items.length?items.map(x=>'<div class="rowitem"><div><div class="coin danger">⚠ '+x.symbol+' · Pozisyon '+x.position_id+'</div><div class="meta">Miktar: '+x.volume+' · Durum: '+x.status+'</div><div class="meta">Neden: '+x.reason+'</div><div class="meta">Tarih: '+new Date(x.created_at).toLocaleString('tr-TR')+'</div></div></div>').join(''):'<div class="empty">Açık acil durum kaydı yok.</div>';
+ }catch(e){summary.textContent='Acil durum verisi alınamadı: '+e.message;box.innerHTML='<div class="empty">Sunucuya bağlanılamadı.</div>';}
+}
 async function loadMexcPositions(){
  const box=$('mexcPositions'); if(!box)return;
  if(!getAppToken()){box.innerHTML='<div class="empty">Önce bulut erişim anahtarını kaydet.</div>';return}
@@ -178,7 +191,7 @@ async function loadMexcAccountStatus(){
   }
  }catch(e){engine.textContent='Bağlantı kontrol edilemedi';el.textContent='MEXC bağlantı kontrolü başarısız: '+e.message;}
 }
-loadMexcAccountStatus();loadMexcPositions();setInterval(loadMexcAccountStatus,60000);setInterval(loadMexcPositions,60000);
+loadMexcAccountStatus();loadMexcPositions();setInterval(loadMexcAccountStatus,60000);setInterval(loadMexcPositions,60000);setInterval(loadEmergencyIncidents,30000);
 async function setCloudScanning(enabled){
  if(!getAppToken()){ $('scanControlStatus').textContent='Önce bulut erişim anahtarını kaydet.'; return; }
  const path=enabled?'/api/scanning/start':'/api/scanning/stop';
