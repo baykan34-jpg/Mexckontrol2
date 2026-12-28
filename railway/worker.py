@@ -87,7 +87,6 @@ def scan_mexc():
         except Exception:
             failed+=1
         set_scan_progress("MEXC",index,len(rows),failed)
-        set_scan_progress("Binance",index,len(rows),failed)
         time.sleep(max(0.08,float(os.environ.get("SCAN_REQUEST_DELAY_SECONDS","0.12"))))
     results.sort(key=lambda x:x["score"],reverse=True)
     longs=[x for x in results if x["side"]=="LONG"]; shorts=[x for x in results if x["side"]=="SHORT"]
@@ -109,6 +108,7 @@ def scan_binance():
             if sig: results.append(sig)
         except Exception:
             failed+=1
+        set_scan_progress("Binance",index,len(rows),failed)
         time.sleep(max(0.08,float(os.environ.get("SCAN_REQUEST_DELAY_SECONDS","0.12"))))
     results.sort(key=lambda x:x["score"],reverse=True)
     longs=[x for x in results if x["side"]=="LONG"]; shorts=[x for x in results if x["side"]=="SHORT"]
