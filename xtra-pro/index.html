@@ -234,7 +234,7 @@ async function loadCloudScanner(){
   $('cloudState').textContent='● BAĞLI';$('cloudState').style.color='var(--green)';
   $('cloudSummary').textContent='Son tarama: '+(j.last_scan?new Date(j.last_scan).toLocaleTimeString('tr-TR'):'hazırlanıyor')+' · MEXC '+(mx.scanned||0)+' · Binance '+(bn.scanned||0)+' · Başarılı '+total+'/'+contracts+' · Hata '+failed+' · Sinyal '+signals;
   const progress=j.scan_progress||{};
-  if(progress.exchange&&progress.total>0)$('cloudLeaders').textContent=progress.exchange+' taranıyor: '+progress.done+'/'+progress.total+' · Hata '+progress.failed+' · Sinyaller hazırlanıyor…';
+  if(progress.exchange)$('cloudLeaders').textContent=progress.total>0?(progress.exchange+' taranıyor: '+progress.done+'/'+progress.total+' · Hata '+progress.failed+' · Sinyaller hazırlanıyor…'):(progress.exchange+' piyasa listesi alınıyor…');
   const top=[...(mx.longs||[]).slice(0,2),...(mx.shorts||[]).slice(0,2),...(bn.longs||[]).slice(0,1),...(bn.shorts||[]).slice(0,1)].sort((a,b)=>b.score-a.score).slice(0,6);
   $('cloudLeaders').textContent=top.length?'Öne çıkanlar: '+top.map(x=>x.symbol+' '+x.side+' ('+x.score+'/100)').join(' · '):(j.last_error?'Veri uyarısı: '+j.last_error:'Sinyaller hesaplanıyor…');
  }catch(e){$('cloudState').textContent='BAĞLANTI BEKLİYOR';$('cloudState').style.color='var(--gold)';$('cloudSummary').textContent='Bulut tarayıcıya erişilemedi: '+e.message;}
