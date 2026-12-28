@@ -255,5 +255,29 @@ class TradeSafetyTests(unittest.TestCase):
         self.assertFalse(result["verified"])
 
 
+    def test_scan_signal_count_excludes_neutral_results_and_reports_failures(self):
+        tickers = {"data": [
+            {"symbol": "BTC_USDT", "amount24": 10, "lastPrice": 100, "riseFallRate": 0},
+            {"symbol": "ETH_USDT", "amount24": 5, "lastPrice": 50, "riseFallRate": 0},
+        ]}
+        candles = {"data": {"close": [100.0] * 60}}
+        def fake_get_json(url, timeout=12):
+            if url.endswith("/ticker"):
+                return tickers
+            if "BTC_USDT" in url:
+                return candles
+            raise RuntimeError("simulated candle failure")
+        with mock.patch.object(worker, "get_json", side_effect=fake_get_json), \
+             mock.patch.object(worker.time, "sleep"):
+            result = worker.scan_mexc()
+        self.assertEqual(result["contracts_total"], 2)
+        self.assertEqual(result["scanned"], 1)
+        self.assertEqual(result["failed"], 1)
+        self.assertEqual(result["signals"], 0)
+        self.assertEqual(result["longs"], [])
+        self.assertEqual(result["shorts"], [])
+        self.assertEqual(result["all"][0]["side"], "NEUTRAL")
+
+
 if __name__ == "__main__":
     unittest.main()
