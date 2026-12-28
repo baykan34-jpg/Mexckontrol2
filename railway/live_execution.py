@@ -13,6 +13,7 @@ import time
 import urllib.request
 import urllib.error
 import uuid
+from urllib.parse import urlencode, quote
 
 BASE = "https://api.mexc.com"
 
@@ -64,6 +65,53 @@ def _signed_post(path, payload, timeout=12):
         code = result.get("code", "UNKNOWN") if isinstance(result, dict) else "INVALID"
         raise MexcExecutionError("MEXC_ORDER_REJECTED_" + str(code))
     return result.get("data")
+
+
+
+def _signed_get(path, params=None, timeout=12):
+    """Signed MEXC private GET; query parameters are sorted before signing."""
+    key, secret = _credentials()
+    query = urlencode(sorted((str(k), str(v)) for k, v in (params or {}).items() if v is not None))
+    ts = str(int(time.time() * 1000))
+    signature = hmac.new(
+        secret.encode(), (key + ts + query).encode(), hashlib.sha256
+    ).hexdigest()
+    url = BASE + path + (("?" + query) if query else "")
+    req = urllib.request.Request(
+        url,
+        method="GET",
+        headers={
+            "ApiKey": key,
+            "Request-Time": ts,
+            "Signature": signature,
+            "Recv-Window": "10000",
+            "Accept": "application/json",
+            "User-Agent": "XTRA-TRADE-PRO/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            result = json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        raise MexcExecutionError("MEXC_HTTP_" + str(exc.code)) from exc
+    except Exception as exc:
+        raise MexcExecutionError("MEXC_GET_OUTCOME_UNKNOWN") from exc
+    if not isinstance(result, dict) or not result.get("success"):
+        code = result.get("code", "UNKNOWN") if isinstance(result, dict) else "INVALID"
+        raise MexcExecutionError("MEXC_QUERY_REJECTED_" + str(code))
+    return result.get("data")
+
+
+def get_order_by_external_oid(symbol, external_oid):
+    """Read-only order reconciliation lookup; never resubmits an uncertain order."""
+    symbol = str(symbol).upper().strip()
+    external_oid = str(external_oid).strip()
+    if (not symbol.endswith("_USDT") or not symbol.replace("_", "").isalnum()
+            or not external_oid.startswith("XTRA") or len(external_oid) > 32
+            or not external_oid.isalnum()):
+        raise MexcExecutionError("INVALID_ORDER_LOOKUP")
+    path = "/api/v1/private/order/external/" + quote(symbol, safe="_") + "/" + quote(external_oid, safe="")
+    return _signed_get(path)
 
 
 def live_trading_enabled():
