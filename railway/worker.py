@@ -37,7 +37,8 @@ def macd(values):
 
 def select_scan_universe(rows, symbol_key, volume_key, limit=SCAN_LIMIT):
     """Sort eligible USDT perpetual tickers; limit=0 means every returned contract."""
-    suffix="_USDT" if symbol_key=="symbol" else "USDT"
+    sample=str((rows or [{}])[0].get(symbol_key,"")).upper()
+    suffix="_USDT" if "_" in sample else "USDT"
     eligible=[row for row in (rows or []) if str(row.get(symbol_key,"")).upper().endswith(suffix)]
     eligible.sort(key=lambda row:float(row.get(volume_key) or 0),reverse=True)
     return eligible[:limit] if limit>0 else eligible
