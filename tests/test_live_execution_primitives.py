@@ -36,8 +36,10 @@ class LiveExecutionTests(unittest.TestCase):
             self.assertEqual(payload["openType"], 2)
             self.assertEqual(payload["positionMode"], 2)
             self.assertEqual(payload["vol"], "12")
-            live.submit_market_entry("ETH_USDT", "SHORT", 3)
+            self.assertTrue(payload["externalOid"].startswith("XTRA"))
+            live.submit_market_entry("ETH_USDT", "SHORT", 3, external_oid="XTRA0123456789ABCDEF")
             self.assertEqual(post.call_args.args[1]["side"], 3)
+            self.assertEqual(post.call_args.args[1]["externalOid"], "XTRA0123456789ABCDEF")
 
     def test_tpsl_payload_is_position_scoped(self):
         with patch.dict(os.environ, {"XTRA_LIVE_TRADING": "1"}), \
