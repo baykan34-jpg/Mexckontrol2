@@ -1,0 +1,84 @@
+import importlib.util
+import os
+import unittest
+from unittest.mock import Mock
+
+SPEC = importlib.util.spec_from_file_location(
+    "execution_flow", os.path.join(os.path.dirname(__file__), "..", "railway", "execution_flow.py")
+)
+flow = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(flow)
+
+
+class ExecutionFlowTests(unittest.TestCase):
+    def setUp(self):
+        self.intent = {
+            "id": "intent-1", "status": "SUBMITTING", "symbol": "BTC_USDT",
+            "side": "LONG", "external_oid": "XTRA12345678901234567890123456",
+            "stop_loss": 60000, "take_profit": 62000, "volume": "0.01",
+            "position_mode": 1,
+        }
+        self.order = {"orderId": "order-1", "state": 3, "dealVol": 0.01, "dealAvgPrice": 61000}
+        self.position = {
+            "positionId": 77, "symbol": "BTC_USDT", "positionType": 1,
+            "holdVol": 0.01, "holdAvgPrice": 61000,
+        }
+        self.submit = Mock(return_value={"order_id": "order-1"})
+        self.lookup = Mock(return_value=self.order)
+        self.find = Mock(return_value=self.position)
+        self.place = Mock(return_value={"success": True})
+        self.verify = Mock(return_value={"verified": True})
+        self.filled = Mock()
+        self.protected = Mock()
+
+    def run_flow(self):
+        return flow.execute_claimed_intent(
+            self.intent, submit_entry=self.submit, lookup_order=self.lookup,
+            find_position=self.find, place_tpsl=self.place, verify_tpsl=self.verify,
+            mark_filled=self.filled, mark_protected=self.protected,
+        )
+
+    def test_success_protects_exact_live_position_volume(self):
+        result = self.run_flow()
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["status"], "PROTECTED")
+        self.place.assert_called_once_with(
+            position_id=77, volume=0.01, stop_loss=60000.0, take_profit=62000.0
+        )
+        self.verify.assert_called_once()
+        self.filled.assert_called_once()
+        self.protected.assert_called_once()
+
+    def test_unknown_submit_outcome_is_reconciled_without_resubmit(self):
+        self.submit.side_effect = TimeoutError("network timeout")
+        self.lookup.return_value = None
+        result = self.run_flow()
+        self.assertEqual(result["status"], "SUBMISSION_OUTCOME_UNKNOWN")
+        self.assertFalse(result["retry_allowed"])
+        self.submit.assert_called_once()
+        self.lookup.assert_called_once()
+        self.place.assert_not_called()
+
+    def test_unverified_protection_never_marks_trade_protected(self):
+        self.verify.return_value = {"verified": False, "status": "TP_SL_MISSING_OR_PARTIAL"}
+        result = self.run_flow()
+        self.assertEqual(result["status"], "UNPROTECTED_POSITION")
+        self.assertEqual(result["volume"], 0.01)
+        self.protected.assert_not_called()
+
+    def test_partial_or_nonfilled_order_does_not_claim_position_protected(self):
+        self.order["state"] = 2
+        result = self.run_flow()
+        self.assertEqual(result["status"], "ORDER_NOT_FULLY_FILLED")
+        self.find.assert_not_called()
+        self.place.assert_not_called()
+
+    def test_only_claimed_intents_can_execute(self):
+        self.intent["status"] = "PREFLIGHTED"
+        result = self.run_flow()
+        self.assertEqual(result["status"], "INTENT_NOT_CLAIMED")
+        self.submit.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
