@@ -28,6 +28,7 @@ body{background:#080f1a;padding-bottom:88px;padding-top:env(safe-area-inset-top)
 <div class="section" id="signals-heading"><h2>Sinyaller</h2><span class="hint" id="listCaption">İki borsada aynı yönde oluşan ortak sinyaller</span><div class="toolbar"><button onclick="scan()">↻ Tara</button></div></div>
 <div class="tabs"><button class="tab active" data-mode="common">Ortak sinyaller</button><button class="tab" data-mode="binance">Binance</button><button class="tab" data-mode="mexc">MEXC</button><button class="tab" data-mode="long">LONG 20</button><button class="tab" data-mode="short">SHORT 20</button></div>
 <div id="signals" class="list"><div class="empty">Piyasa taraması hazırlanıyor…</div></div>
+<div class="section"><h2>Sinyal takip merkezi</h2><span class="hint" id="trackerSummary">Henüz takip yok</span></div><div id="signalTracker" class="list"><div class="empty">Yeni sinyaller geldikçe otomatik takibe alınır.</div></div>
 <div id="detail" class="detail"><div class="top"><b id="dTitle">Coin analizi</b><div class="toolbar"><button onclick="openMexcTrade()" style="background:#124438;border-color:#1a8b70;color:#7cf0ca">MEXC’DE İŞLEM SAYFASINI AÇ ↗</button><button onclick="closeDetail()">Kapat ✕</button></div></div><div class="sub" id="dSub"></div><canvas id="chart" width="700" height="260"></canvas><div class="grid2" id="metrics"></div></div>
 <div class="section" id="paper-trade"><h2>Sanal işlem</h2><span class="hint">Kendi emrin · Simülasyon</span></div>
 <div class="card" style="display:grid;gap:10px">
@@ -226,11 +227,61 @@ async function setCloudScanning(enabled){
   $('scanControlStatus').textContent=j.scanning_enabled?'Tarama açık.':'Tarama durduruldu. Açık pozisyonlar ve TP/SL emirleri etkilenmedi.';
  }catch(e){$('scanControlStatus').textContent='Tarama kontrolü başarısız: '+e.message;}
 }
+
+// Signal lifecycle tracker: local-only, read-only; never submits exchange orders.
+let trackedSignals={};
+try{trackedSignals=JSON.parse(localStorage.getItem('xtraSignalTracker')||'{}')||{};}catch(e){trackedSignals={};}
+function trackerLevels(signal){
+ const entry=Number(signal.price),risk=entry*0.003,long=signal.side==='LONG';
+ return {entry,stop:long?entry-risk:entry+risk,target1:long?entry+risk:entry-risk,target2:long?entry+risk*2:entry-risk*2};
+}
+function updateSignalTracker(exchanges){
+ const now=Date.now();
+ for(const exchange of ['mexc','binance']){
+  const group=exchanges?.[exchange]||{};
+  const signals=[...(group.longs||[]),...(group.shorts||[])];
+  for(const x of signals){
+   if(!x||!['LONG','SHORT'].includes(x.side)||!Number.isFinite(Number(x.price))||Number(x.price)<=0)continue;
+   const key=exchange+':'+x.symbol+':'+x.side;
+   let item=trackedSignals[key];
+   if(!item||item.status==='STOP'||item.status==='HEDEF 2'){
+    const lv=trackerLevels(x);
+    item=trackedSignals[key]={key,exchange,symbol:x.symbol,side:x.side,...lv,status:'TAKİPTE',firstSeen:now,lastSeen:now,price:Number(x.price),score:Number(x.score||0)};
+   }else{
+    item.price=Number(x.price);item.lastSeen=now;item.score=Number(x.score||item.score||0);
+    const p=item.price, long=item.side==='LONG';
+    const stopHit=long?p<=item.stop:p>=item.stop;
+    const t2Hit=long?p>=item.target2:p<=item.target2;
+    const t1Hit=long?p>=item.target1:p<=item.target1;
+    if(stopHit&&t2Hit)item.status='ATLANDI · SEVİYE BELİRSİZ';
+    else if(stopHit)item.status='STOP';
+    else if(t2Hit)item.status='HEDEF 2';
+    else if(t1Hit)item.status='HEDEF 1';
+   }
+  }
+ }
+ const all=Object.values(trackedSignals).sort((a,b)=>b.lastSeen-a.lastSeen).slice(0,100);
+ trackedSignals=Object.fromEntries(all.map(x=>[x.key,x]));
+ try{localStorage.setItem('xtraSignalTracker',JSON.stringify(trackedSignals));}catch(e){}
+ renderSignalTracker();
+}
+function renderSignalTracker(){
+ const box=$('signalTracker'),summary=$('trackerSummary');if(!box||!summary)return;
+ const all=Object.values(trackedSignals).sort((a,b)=>b.lastSeen-a.lastSeen);
+ const active=all.filter(x=>x.status==='TAKİPTE'||x.status==='HEDEF 1');
+ summary.textContent=active.length+' aktif · '+all.filter(x=>x.status==='STOP').length+' stop · '+all.filter(x=>x.status==='HEDEF 2').length+' hedef 2';
+ box.innerHTML=all.length?all.slice(0,30).map(x=>{
+  const color=x.status==='STOP'?'var(--red)':x.status==='HEDEF 2'?'var(--green)':x.status==='HEDEF 1'?'var(--green)':'var(--muted)';
+  return '<div class="rowitem"><div><div class="coin">'+x.symbol.replace('_','/')+' · '+x.exchange.toUpperCase()+'</div><div class="meta">'+x.side+' · Giriş '+fmt(x.entry)+' · Son fiyat '+fmt(x.price)+'</div><div class="meta">Stop '+fmt(x.stop)+' · H1 '+fmt(x.target1)+' · H2 '+fmt(x.target2)+'</div><div class="meta">İlk sinyal: '+new Date(x.firstSeen).toLocaleTimeString('tr-TR')+'</div></div><div class="right"><span class="signal '+(x.side==='LONG'?'long':'short')+'" style="color:'+color+'">'+x.status+'</span></div></div>';
+ }).join(''):'<div class="empty">Yeni sinyaller geldikçe otomatik takibe alınır.</div>';
+}
+
 async function loadCloudScanner(){
  try{
   const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/signals',{cache:'no-store'});
   if(!r.ok)throw Error('HTTP '+r.status);
   const j=await r.json(),mx=j.exchanges?.mexc||{},bn=j.exchanges?.binance||{};
+  updateSignalTracker(j.exchanges||{});
   const total=(mx.scanned||0)+(bn.scanned||0),contracts=(mx.contracts_total||mx.scanned||0)+(bn.contracts_total||bn.scanned||0),failed=(mx.failed||0)+(bn.failed||0),signals=(mx.signals||((mx.longs||[]).length+(mx.shorts||[]).length))+(bn.signals||((bn.longs||[]).length+(bn.shorts||[]).length));
   $('cloudState').textContent='● BAĞLI';$('cloudState').style.color='var(--green)';
   $('cloudSummary').textContent='Son tarama: '+(j.last_scan?new Date(j.last_scan).toLocaleTimeString('tr-TR'):'hazırlanıyor')+' · MEXC '+(mx.scanned||0)+' · Binance '+(bn.scanned||0)+' · Başarılı '+total+'/'+contracts+' · Hata '+failed+' · Sinyal '+signals;
