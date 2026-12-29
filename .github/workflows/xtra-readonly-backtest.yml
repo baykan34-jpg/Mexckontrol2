@@ -1,0 +1,49 @@
+name: XTRA read-only 30-day backtest
+on:
+  push:
+    branches:
+      - backtest-readonly-run
+    paths:
+      - .github/workflows/xtra-readonly-backtest.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run MEXC 30-day historical simulation
+        run: |
+          python - <<'PY'
+          import importlib.util, json, sys
+          spec = importlib.util.spec_from_file_location("xtra_backtest", "railway/backtest.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          results = []
+          for symbol in ("BTC_USDT", "ETH_USDT", "SOL_USDT"):
+              try:
+                  result = mod.run_backtest("mexc", symbol, 30)
+                  results.append(result)
+                  print(json.dumps(result, ensure_ascii=False))
+              except Exception as exc:
+                  failure = {"symbol": symbol, "ok": False, "error": str(exc)}
+                  results.append(failure)
+                  print(json.dumps(failure, ensure_ascii=False))
+          with open("backtest-results.json", "w", encoding="utf-8") as f:
+              json.dump(results, f, ensure_ascii=False, indent=2)
+          if not any(x.get("ok") for x in results):
+              sys.exit("No symbol produced a valid backtest.")
+          PY
+      - name: Upload backtest report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xtra-mexc-30d-backtest
+          path: backtest-results.json
+          if-no-files-found: ignore
+          retention-days: 14
