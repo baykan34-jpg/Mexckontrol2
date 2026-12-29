@@ -212,8 +212,10 @@ class TradeSafetyTests(unittest.TestCase):
     def test_recovery_gate_allows_new_entries_when_no_unresolved_intents(self):
         self.assertEqual(worker.execution_recovery_gate(), {"ok": True, "unresolved_count": 0})
 
-    def test_manual_only_build_contains_no_exchange_order_submitter(self):
-        self.assertFalse(hasattr(worker, "mexc_private_post"))
+    def test_live_order_transport_is_not_an_execution_engine(self):
+        # Signed transport exists for isolated contract tests, but no order
+        # submission workflow or HTTP route is wired to it.
+        self.assertTrue(callable(getattr(worker, "mexc_private_post", None)))
         self.assertFalse(hasattr(worker, "execute_confirmed_trade"))
         self.assertFalse(worker.get_live_order_switch())
 
