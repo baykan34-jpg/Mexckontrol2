@@ -156,6 +156,8 @@ def reconcile_claimed_intent(
     verify_tpsl: Callable[..., dict],
     mark_filled: Callable[..., Any],
     mark_protected: Callable[..., Any],
+    cancel_entry: Callable[..., Any] | None = None,
+    on_unprotected: Callable[..., Any] | None = None,
 ) -> dict:
     """Recover a previously submitted intent without ever submitting a second order."""
     required = ("id", "symbol", "side", "external_oid", "stop_loss", "take_profit")
@@ -186,12 +188,40 @@ def reconcile_claimed_intent(
             mark_filled(order_id=order_id, position_id=position_id,
                         entry_price=float(position.get("holdAvgPrice") or avg_price))
         if state == 2:
-            # A live remainder may fill after this read and enlarge the position.
-            # Leave it unprotected/under operator review rather than falsely
-            # certifying TP/SL against a volume that can change.
-            return {"ok": False, "status": "PARTIAL_ORDER_REMAINDER_STILL_OPEN",
-                    "order_id": order_id, "position_id": position_id,
-                    "volume": volume, "retry_allowed": False}
+            if cancel_entry is None:
+                emergency = _handle_unprotected(
+                    on_unprotected, intent, position, "RECOVERY_CANCEL_HANDLER_MISSING"
+                )
+                return {"ok": False, "status": "RECOVERY_CANCEL_HANDLER_MISSING",
+                        "order_id": order_id, "position_id": position_id,
+                        "volume": volume, "emergency_action": emergency,
+                        "retry_allowed": False}
+            try:
+                cancel_entry(intent["symbol"], intent["external_oid"])
+                order = lookup_order(intent["symbol"], intent["external_oid"])
+                if not isinstance(order, dict) or int(order.get("state", 0)) not in (3, 4):
+                    emergency = _handle_unprotected(
+                        on_unprotected, intent, position, "RECOVERY_CANCEL_NOT_VERIFIED"
+                    )
+                    return {"ok": False, "status": "RECOVERY_CANCEL_NOT_VERIFIED",
+                            "order_id": order_id, "position_id": position_id,
+                            "volume": volume, "emergency_action": emergency,
+                            "retry_allowed": False}
+                state = int(order["state"])
+                order_id = str(order.get("orderId") or order.get("id") or order_id)
+                position = find_position(intent["symbol"], intent["side"], order)
+                if not isinstance(position, dict) or float(position.get("holdVol") or 0) <= 0:
+                    return {"ok": False, "status": "POSITION_NOT_RECONCILED_AFTER_RECOVERY_CANCEL",
+                            "retry_allowed": False}
+                position_id = str(position["positionId"])
+                volume = float(position["holdVol"])
+            except Exception as exc:
+                emergency = _handle_unprotected(
+                    on_unprotected, intent, position, "RECOVERY_CANCEL_ERROR"
+                )
+                return {"ok": False, "status": "RECOVERY_CANCEL_ERROR",
+                        "error": str(exc)[:120], "emergency_action": emergency,
+                        "retry_allowed": False}
         try:
             place_tpsl(position_id=int(position["positionId"]), volume=volume,
                        stop_loss=float(intent["stop_loss"]),
