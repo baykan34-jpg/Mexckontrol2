@@ -816,13 +816,19 @@ def bot_owned_open_positions(positions):
     owned={str(row["position_id"]) for row in rows}
     return [p for p in active if str(p.get("positionId") or "") in owned]
 
-def validate_new_position_candidate(symbol, positions):
-    """Pure fail-closed gate: any same-symbol position blocks both LONG and SHORT."""
+def validate_new_position_candidate(symbol, positions, *, existing_positions=None):
+    """Count only bot-owned positions, but block a symbol occupied by any account position.
+
+    MEXC can merge/net same-contract exposure; opening beside a manual position would
+    make ownership and protective TP/SL attribution ambiguous. Manual positions do
+    not consume the bot's five-position allowance.
+    """
     symbol=str(symbol or "").upper()
     active=active_open_positions(positions)
+    account_active=active_open_positions(existing_positions if existing_positions is not None else positions)
     if len(active)>=MAX_OPEN_POSITIONS:
         return {"ok":False,"error":"MAX_5_POSITIONS_REACHED","open_positions":len(active)}
-    if any(str(p.get("symbol","")).upper()==symbol for p in active):
+    if any(str(p.get("symbol","")).upper()==symbol for p in account_active):
         return {"ok":False,"error":"POSITION_ALREADY_OPEN_FOR_SYMBOL","open_positions":len(active)}
     return {"ok":True,"open_positions":len(active)}
 
@@ -850,10 +856,10 @@ def trade_preflight(body):
         if not recovery.get("ok"): return recovery
         position_mode=configured_position_mode()
         assets=mexc_private_get("/api/v1/private/account/assets")
-        positions=mexc_private_get("/api/v1/private/position/open_positions")
+        account_positions=mexc_private_get("/api/v1/private/position/open_positions")
         stops=mexc_private_get("/api/v1/private/stoporder/open_orders")
-        positions=bot_owned_open_positions(positions)
-        position_gate=validate_new_position_candidate(symbol,positions)
+        positions=bot_owned_open_positions(account_positions)
+        position_gate=validate_new_position_candidate(symbol,positions,existing_positions=account_positions)
         if not position_gate.get("ok"): return position_gate
         usdt=[a for a in (assets or []) if str(a.get("currency","")).upper()=="USDT"]
         if not usdt: return {"ok":False,"error":"USDT_ASSET_NOT_FOUND"}
