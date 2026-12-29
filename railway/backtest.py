@@ -144,15 +144,18 @@ def run_backtest(exchange, symbol, days=30, fee_rate=0.0005, slippage_rate=0.000
     closed=[x for x in trades if x["outcome"]!="OPEN_AT_END"]
     wins=sum(1 for x in closed if x["net_return_pct"]>0)
     losses=sum(1 for x in closed if x["net_return_pct"]<=0)
-    total=sum(x["net_return_pct"] for x in closed)
-    equity=peak=0.0; max_dd=0.0
+    equity=peak=1.0; max_dd=0.0
     for trade in closed:
-        equity+=trade["net_return_pct"]; peak=max(peak,equity); max_dd=max(max_dd,peak-equity)
+        equity *= max(0.0,1.0+trade["net_return_pct"]/100.0)
+        peak=max(peak,equity)
+        if peak>0: max_dd=max(max_dd,(peak-equity)/peak*100.0)
+    total=(equity-1.0)*100.0
     long=[x for x in closed if x["side"]=="LONG"]; short=[x for x in closed if x["side"]=="SHORT"]
     def side_summary(items):
-        n=len(items)
+        n=len(items); side_equity=1.0
+        for item in items: side_equity *= max(0.0,1.0+item["net_return_pct"]/100.0)
         return {"trades":n,"wins":sum(1 for x in items if x["net_return_pct"]>0),
-                "net_return_pct":round(sum(x["net_return_pct"] for x in items),3),
+                "net_return_pct":round((side_equity-1.0)*100.0,3),
                 "win_rate_pct":round(100*sum(1 for x in items if x["net_return_pct"]>0)/n,2) if n else None}
     return {"ok":True,"exchange":exchange,"symbol":symbol,"days":days,"interval":"15m",
             "candles":len(candles),"signals":len(trades),"closed_trades":len(closed),
