@@ -871,6 +871,28 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS"); self.send_header("Access-Control-Allow-Headers","Content-Type, X-XTRA-Confirm, X-XTRA-Token")
         self.end_headers()
     def do_POST(self):
+        if self.path == "/api/backtest":
+            if not app_authorized(self.headers):
+                self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
+            try:
+                length=int(self.headers.get("Content-Length","0"))
+                if length<2 or length>2048: raise ValueError("INVALID_BODY_SIZE")
+                body=json.loads(self.rfile.read(length).decode("utf-8"))
+                from backtest import run_backtest
+                result=run_backtest(
+                    exchange=str(body.get("exchange","mexc")).lower(),
+                    symbol=str(body.get("symbol","")).upper(),
+                    days=int(body.get("days",30)),
+                    fee_rate=float(body.get("fee_rate",0.0005)),
+                    slippage_rate=float(body.get("slippage_rate",0.0002))
+                )
+                result["orders_enabled"]=False
+                result["mode"]="HISTORICAL_SIMULATION_ONLY"
+                self.send_json(result)
+            except Exception as e:
+                self.send_json({"ok":False,"error":str(e)[:180],"orders_enabled":False})
+            return
         if self.path in ("/api/scanning/start","/api/scanning/stop"):
             if not app_authorized(self.headers):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
