@@ -49,7 +49,8 @@ jobs:
           if not m: raise SystemExit("Could not safely locate WebView initialization")
           view = m.group(1)
           if "XtraNotifications" not in src:
-              src = src[:m.end()] + "\\n        " + view + ".getSettings().setJavaScriptEnabled(true);\\n        " + view + ".getSettings().setDomStorageEnabled(true);\\n        " + view + ".getSettings().setAllowFileAccess(true);\\n        " + view + ".getSettings().setAllowContentAccess(true);\\n        " + view + ".getSettings().setAllowUniversalAccessFromFileURLs(true);\\n        " + view + ".getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);\\n        " + view + ".addJavascriptInterface(new XtraNotifications(this), \\"XtraNotifications\\");\\n        XtraEmergencyScheduler.schedule(this);\\n" + src[m.end():]
+              block = chr(10) + "        " + view + ".getSettings().setJavaScriptEnabled(true);" + chr(10) + "        " + view + ".getSettings().setDomStorageEnabled(true);" + chr(10) + "        " + view + ".getSettings().setAllowFileAccess(true);" + chr(10) + "        " + view + ".getSettings().setAllowContentAccess(true);" + chr(10) + "        " + view + ".getSettings().setAllowUniversalAccessFromFileURLs(true);" + chr(10) + "        " + view + ".getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);" + chr(10) + "        " + view + '.addJavascriptInterface(new XtraNotifications(this), "XtraNotifications");' + chr(10) + "        XtraEmergencyScheduler.schedule(this);" + chr(10)
+              src = src[:m.end()] + block + src[m.end():]
               target.write_text(src, encoding="utf-8")
           base = Path("app/src/main/java") / Path(*package.split("."))
           base.mkdir(parents=True, exist_ok=True)
