@@ -4,5 +4,6 @@ WORKDIR /app
 COPY railway/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY railway/worker.py .
+COPY railway/backtest.py .
 EXPOSE 8080
 CMD ["python", "worker.py"]
