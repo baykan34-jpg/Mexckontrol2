@@ -171,6 +171,7 @@ async function submitCloudPreflight(){
 function getAppToken(){return localStorage.getItem('xtraAppToken')||''}
 function saveAppToken(){const v=$('appToken').value.trim();if(v.length<32){alert('Geçerli bulut erişim anahtarını gir.');return}localStorage.setItem('xtraAppToken',v);try{if(window.XtraNotifications)XtraNotifications.setCloudToken(v);}catch(e){}$('appTokenState').textContent='Anahtar bu cihazda kaydedildi.';refreshSettingsStatus();loadMexcAccountStatus()}
 $('appToken').value=getAppToken();
+try{if(window.XtraNotifications&&getAppToken())XtraNotifications.setCloudToken(getAppToken());}catch(e){}
 let seenEmergencyIds=new Set();
 try{JSON.parse(localStorage.getItem('xtraSeenEmergencyIds')||'[]').forEach(x=>seenEmergencyIds.add(String(x)));}catch(e){}
 function refreshSettingsStatus(){let p="Android bildirim köprüsü bulunamadı.";try{p=window.XtraNotifications?(XtraNotifications.hasPermission()?"Android bildirim izni açık.":"Android bildirim izni kapalı veya bekliyor."):"Android bildirim köprüsü bulunamadı.";}catch(e){}$('settingsNotificationStatus').textContent=p;$('settingsTokenStatus').textContent=getAppToken()?"Bulut erişim anahtarı bu cihazda kayıtlı.":"Bulut erişim anahtarı kayıtlı değil.";}
@@ -191,7 +192,18 @@ function notifyEmergencyIncident(item){
  try{if(window.XtraNotifications)XtraNotifications.notifyNow(title,body,Number(item.id)||Date.now());}catch(e){}
  if(document.visibilityState==='visible'){try{if(navigator.vibrate)navigator.vibrate([300,120,300,120,500]);}catch(e){}}
 }
-async function loadEmergencyIncidents(){ /* TP/SL uyarıları açık pozisyon okumasında gösterilir. */ }
+async function loadEmergencyIncidents(){
+  if(!getAppToken())return;
+  try{
+   const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/emergency/incidents',{headers:{'X-XTRA-Token':getAppToken()},cache:'no-store'});
+   const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||('HTTP '+r.status));
+   const items=Array.isArray(j.incidents)?j.incidents:[];
+   const open=items.filter(x=>String(x.status).toUpperCase()==='OPEN');
+   $('emergencySummary').textContent=open.length?open.length+' açık acil durum · Pozisyon koruması doğrulanamadı.':'Açık acil durum kaydı yok.';
+   for(const item of open){const id=String(item.id||'');if(!id||seenEmergencyIds.has(id))continue;seenEmergencyIds.add(id);notifyEmergencyIncident(item);}
+   localStorage.setItem('xtraSeenEmergencyIds',JSON.stringify([...seenEmergencyIds].slice(-200)));
+  }catch(e){$('emergencySummary').textContent='Acil durum kayıtları alınamadı: '+e.message;}
+ }
 function safeText(v){return String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 async function loadMexcPositions(){
  const box=$('mexcPositionsList'),status=$('mexcPositionsStatus');
