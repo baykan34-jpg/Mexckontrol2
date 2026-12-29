@@ -731,8 +731,30 @@ def reconcile_trade_intent(intent_id):
         state=int(order.get("state",0))
     except (TypeError,ValueError):
         state=0
-    if state in (1,2):
+    if state == 1:
         return {"ok":False,"status":"SUBMITTING","error":"ORDER_NOT_FILLED_YET","retry_order":False}
+    if state == 2:
+        # A partially filled order may still have a live remainder. Do not mark it
+        # protected or allow another entry: the remaining quantity could fill later.
+        try:
+            partial_volume=float(order.get("dealVol") or 0)
+        except (TypeError,ValueError):
+            partial_volume=0
+        if partial_volume<=0:
+            return {"ok":False,"status":"SUBMITTING","error":"PARTIAL_ORDER_WITHOUT_FILL_DATA","retry_order":False}
+        position=find_position_for_fill(intent["symbol"],intent["side"],order)
+        if not position:
+            disable_live_orders("RECOVERY_PARTIAL_FILL_POSITION_NOT_FOUND")
+            return {"ok":False,"error":"RECOVERY_PARTIAL_FILL_POSITION_NOT_FOUND","halt_new_entries":True}
+        if intent["status"]=="SUBMITTING":
+            intent=transition_trade_intent(intent["id"],"FILLED",
+                order_id=str(order.get("orderId") or ""),
+                position_id=str(position.get("positionId") or ""),
+                entry_price=float(order.get("dealAvgPrice") or 0))
+        incident=trigger_unprotected_position_alert(
+            intent=intent,position=position,reason="PARTIAL_ORDER_REMAINDER_STILL_OPEN")
+        return {"ok":False,"status":"FILLED","error":"PARTIAL_ORDER_REMAINDER_STILL_OPEN",
+                "incident":incident,"order_sent":False,"retry_order":False}
     if state in (4,5):
         if intent["status"]=="SUBMITTING":
             updated=transition_trade_intent(intent["id"],"FAILED",error_code="EXCHANGE_ORDER_NOT_FILLED")
@@ -776,7 +798,7 @@ def reconcile_trade_intent(intent_id):
 
 def find_position_for_fill(symbol, side, order):
     """Match a filled open order to exactly one live position."""
-    if not isinstance(order,dict) or int(order.get("state",0))!=3:
+    if not isinstance(order,dict) or int(order.get("state",0)) not in (2,3):
         return None
     if float(order.get("dealVol") or 0)<=0 or float(order.get("dealAvgPrice") or 0)<=0:
         return None
