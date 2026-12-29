@@ -6,9 +6,9 @@ from datetime import datetime, timezone
 INTERVAL_SECONDS = 900
 MAX_DAYS = 30
 MAX_CANDLES = MAX_DAYS * 24 * 4
-STOP_PCT = 0.003
-TARGET1_PCT = 0.003
-TARGET2_PCT = 0.006
+STOP_PCT = 0.005
+TARGET1_PCT = 0.010
+TARGET2_PCT = 0.015
 
 def _get(url):
     req=urllib.request.Request(url, headers={"User-Agent":"XTRA-TRADE-PRO-backtest/1.0","Accept":"application/json"})
@@ -38,8 +38,8 @@ def _signal(closes, price, change):
     if len(closes)<55: return None
     e20=_ema(closes,20); e50=_ema(closes,50); rv=_rsi(closes); mv=_macd(closes)
     if rv is None or mv is None: return None
-    long_ok=(e20>e50 and price>e20 and mv>0 and 52<=rv<=70)
-    short_ok=(e20<e50 and price<e20 and mv<0 and 30<=rv<=48)
+    long_ok=(e20>e50 and price>e20 and mv>0 and 55<=rv<=68)
+    short_ok=(e20<e50 and price<e20 and mv<0 and 32<=rv<=45)
     if not (long_ok or short_ok): return None
     side="LONG" if long_ok else "SHORT"
     score=75
@@ -132,7 +132,7 @@ def run_backtest(exchange, symbol, days=30, fee_rate=0.0005, slippage_rate=0.000
                 outcome="TARGET1_ONLY"; exit_price=t1; exit_index=j; break
         direction=1 if side=="LONG" else -1
         gross=(exit_price/entry-1)*direction
-        net=gross-2*fee_rate-2*slippage_rate
+        net=gross-2*fee_rate-slippage_rate
         trades.append({"side":side,"score":score,"entry_time":candles[entry_index][0],"exit_time":candles[exit_index][0],
                        "outcome":outcome,"gross_return_pct":round(gross*100,4),"net_return_pct":round(net*100,4)})
         # No overlapping trades: resume signal search only after this trade exits.
