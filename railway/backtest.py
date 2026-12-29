@@ -34,26 +34,18 @@ def _macd(values):
     return None if a is None or b is None else a-b
 
 def _signal(closes, price, change):
+    """Experimental trend-confirmed signal; require EMA, MACD and RSI agreement."""
     if len(closes)<55: return None
     e20=_ema(closes,20); e50=_ema(closes,50); rv=_rsi(closes); mv=_macd(closes)
-    score=0
-    if e20>e50 and price>e20: score+=35
-    elif e20<e50 and price<e20: score-=35
-    if rv is not None:
-        if 52<=rv<=70: score+=20
-        elif 30<=rv<=48: score-=20
-        elif rv>75: score-=10
-        elif rv<25: score+=10
-    if mv is not None:
-        if mv>0: score+=20
-        elif mv<0: score-=20
-    if price>closes[-2]: score+=10
-    elif price<closes[-2]: score-=10
-    if change>0: score+=10
-    elif change<0: score-=10
-    if score>=35: return ("LONG",abs(score))
-    if score<=-35: return ("SHORT",abs(score))
-    return None
+    if rv is None or mv is None: return None
+    long_ok=(e20>e50 and price>e20 and mv>0 and 52<=rv<=70)
+    short_ok=(e20<e50 and price<e20 and mv<0 and 30<=rv<=48)
+    if not (long_ok or short_ok): return None
+    side="LONG" if long_ok else "SHORT"
+    score=75
+    if (side=="LONG" and price>closes[-2]) or (side=="SHORT" and price<closes[-2]): score+=10
+    if (side=="LONG" and change>0) or (side=="SHORT" and change<0): score+=5
+    return (side,score)
 
 def _candles_mexc(symbol, start, end):
     output=[]
