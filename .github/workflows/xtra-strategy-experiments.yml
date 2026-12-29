@@ -1,0 +1,29 @@
+name: XTRA read-only strategy experiments
+on:
+  push:
+    branches:
+      - backtest-strategy-experiments
+    paths:
+      - .github/workflows/xtra-strategy-experiments.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  experiments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run isolated MEXC experiments
+        run: python railway/backtest_experiments.py
+      - name: Upload experiment report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xtra-strategy-experiments-30d
+          path: strategy-experiment-results.json
+          if-no-files-found: ignore
+          retention-days: 14
