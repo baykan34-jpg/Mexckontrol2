@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""XTRA TRADE PRO manual-trading assistant. Scans markets; never submits orders."""
+"""XTRA TRADE PRO worker: scans markets; order execution is fail-closed behind two switches."""
 import json, os, threading, time, urllib.request, urllib.parse, math, sqlite3, uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1252,6 +1252,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
                 self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
             self.send_json({"ok":True,"daily_risk":bot_daily_loss_status(),"orders_enabled":False}); return
+        if self.path=="/api/trade/execution-status":
+            if not app_authorized(self.headers):
+                self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
+            env_enabled=os.environ.get("XTRA_LIVE_TRADING","").strip()=="1"
+            db_enabled=get_live_order_switch()
+            self.send_json({"ok":True,"execution_code_present":True,
+                "environment_live_switch":env_enabled,"database_live_switch":db_enabled,
+                "orders_enabled":bool(env_enabled and db_enabled),
+                "order_submission_available":bool(env_enabled and db_enabled),
+                "mode":"LIVE_DISABLED" if not (env_enabled and db_enabled) else "LIVE_SWITCHES_ENABLED",
+                "note":"Status only; this endpoint never submits an exchange order."})
+            return
         if self.path=="/api/trade/intents":
             if not app_authorized(self.headers):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
