@@ -159,7 +159,7 @@ class LiveExecutionTests(unittest.TestCase):
     def test_close_exact_position_uses_correct_side_and_position_scope(self):
         position = {"symbol":"BTC_USDT","positionId":77,"positionType":1,
                     "state":1,"holdVol":"0.004","openType":2}
-        with patch.dict(os.environ, {"XTRA_LIVE_TRADING":"1"}), \\
+        with patch.dict(os.environ, {"XTRA_LIVE_TRADING":"1"}), \
              patch.object(live, "_signed_post", return_value={"orderId":"900"}) as post:
             result = live.close_exact_position(position, position_mode=1,
                                                external_oid="XTRA0123456789ABCDEF")
@@ -173,7 +173,7 @@ class LiveExecutionTests(unittest.TestCase):
     def test_close_short_in_one_way_mode_sets_reduce_only(self):
         position = {"symbol":"ETH_USDT","positionId":88,"positionType":2,
                     "state":1,"holdVol":3,"openType":2}
-        with patch.dict(os.environ, {"XTRA_LIVE_TRADING":"1"}), \\
+        with patch.dict(os.environ, {"XTRA_LIVE_TRADING":"1"}), \
              patch.object(live, "_signed_post", return_value={"orderId":"901"}) as post:
             live.close_exact_position(position, position_mode=2)
         payload = post.call_args.args[1]
@@ -183,12 +183,12 @@ class LiveExecutionTests(unittest.TestCase):
     def test_close_refuses_disabled_switch_and_invalid_or_closed_position(self):
         position = {"symbol":"BTC_USDT","positionId":77,"positionType":1,
                     "state":1,"holdVol":1,"openType":2}
-        with patch.dict(os.environ, {"XTRA_LIVE_TRADING":"0"}), \\
+        with patch.dict(os.environ, {"XTRA_LIVE_TRADING":"0"}), \
              patch.object(live, "_signed_post") as post:
             with self.assertRaisesRegex(live.MexcExecutionError, "LIVE_TRADING_DISABLED"):
                 live.close_exact_position(position)
             post.assert_not_called()
-        with patch.dict(os.environ, {"XTRA_LIVE_TRADING":"1"}), \\
+        with patch.dict(os.environ, {"XTRA_LIVE_TRADING":"1"}), \
              patch.object(live, "_signed_post") as post:
             bad = dict(position, state=2)
             with self.assertRaisesRegex(live.MexcExecutionError, "INVALID_OR_NOT_OPEN_POSITION"):
