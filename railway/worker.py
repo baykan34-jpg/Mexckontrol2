@@ -73,8 +73,26 @@ def set_scan_progress(exchange, done, total, failed):
 
 def scan_mexc():
     set_scan_progress("MEXC",0,0,0)
-    raw=get_json("https://contract.mexc.com/api/v1/contract/ticker",timeout=8)
-    rows=select_scan_universe(raw.get("data") or [],"symbol","amount24")
+    # MEXC occasionally returns an empty/incomplete ticker payload during transient
+    # upstream responses. Retry instead of treating that as a successful zero-market scan.
+    rows=[]
+    last_error=None
+    for attempt in range(3):
+        try:
+            raw=get_json("https://contract.mexc.com/api/v1/contract/ticker",timeout=15)
+            data=raw.get("data") if isinstance(raw,dict) else None
+            if isinstance(data,list) and data:
+                rows=select_scan_universe(data,"symbol","amount24")
+                if rows:
+                    break
+            last_error="MEXC_TICKER_EMPTY_OR_INVALID"
+        except Exception as exc:
+            last_error=type(exc).__name__
+        if attempt<2:
+            print("[scanner] MEXC ticker retry "+str(attempt+1)+"/2 reason="+str(last_error),flush=True)
+            time.sleep(1.5*(attempt+1))
+    if not rows:
+        raise RuntimeError("MEXC_TICKER_UNAVAILABLE_AFTER_RETRIES:"+str(last_error))
     print("[scanner] MEXC ticker list received contracts="+str(len(rows)),flush=True)
     results=[]; failed=0; done=0
     set_scan_progress("MEXC",0,len(rows),0)
