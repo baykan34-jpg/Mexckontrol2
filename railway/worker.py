@@ -702,6 +702,78 @@ def mexc_order_by_external_oid(symbol, external_oid):
         raise ValueError("INVALID_ORDER_LOOKUP")
     return mexc_private_get("/api/v1/private/order/external/"+urllib.parse.quote(symbol,safe="_")+"/"+urllib.parse.quote(external_oid,safe=""))
 
+def reconcile_trade_intent(intent_id):
+    """Read-only recovery for an already-submitted intent; never submits or retries an order.
+
+    Reconciles by the persisted externalOid, then requires the exact positionId from
+    the filled order before associating a position. Missing TP/SL creates an incident
+    and disables new entries; this function never closes or modifies a position.
+    """
+    with DB_LOCK, db_connect() as con:
+        row=con.execute("SELECT * FROM trade_intents WHERE id=?",(str(intent_id),)).fetchone()
+    if not row:
+        return {"ok":False,"error":"TRADE_INTENT_NOT_FOUND"}
+    intent=dict(row)
+    if intent.get("status") not in ("SUBMITTING","FILLED"):
+        return {"ok":False,"error":"INTENT_NOT_RECOVERABLE","status":intent.get("status")}
+    if not intent.get("external_oid"):
+        disable_live_orders("RECOVERY_EXTERNAL_OID_MISSING")
+        return {"ok":False,"error":"RECOVERY_EXTERNAL_OID_MISSING","halt_new_entries":True}
+    try:
+        order=mexc_order_by_external_oid(intent["symbol"],intent["external_oid"])
+    except Exception:
+        disable_live_orders("RECOVERY_ORDER_LOOKUP_FAILED")
+        return {"ok":False,"error":"RECOVERY_ORDER_LOOKUP_FAILED","halt_new_entries":True}
+    if not isinstance(order,dict) or str(order.get("externalOid") or "")!=str(intent["external_oid"]):
+        disable_live_orders("RECOVERY_ORDER_IDENTITY_MISMATCH")
+        return {"ok":False,"error":"RECOVERY_ORDER_IDENTITY_MISMATCH","halt_new_entries":True}
+    try:
+        state=int(order.get("state",0))
+    except (TypeError,ValueError):
+        state=0
+    if state in (1,2):
+        return {"ok":False,"status":"SUBMITTING","error":"ORDER_NOT_FILLED_YET","retry_order":False}
+    if state in (4,5):
+        if intent["status"]=="SUBMITTING":
+            updated=transition_trade_intent(intent["id"],"FAILED",error_code="EXCHANGE_ORDER_NOT_FILLED")
+        else:
+            return {"ok":False,"status":intent["status"],"error":"FILLED_INTENT_EXCHANGE_STATE_CONFLICT"}
+        return {"ok":False,"status":updated["status"],"error":"EXCHANGE_ORDER_NOT_FILLED"}
+    if state!=3 or float(order.get("dealVol") or 0)<=0:
+        disable_live_orders("RECOVERY_ORDER_STATE_UNKNOWN")
+        return {"ok":False,"error":"RECOVERY_ORDER_STATE_UNKNOWN","halt_new_entries":True}
+    position=find_position_for_fill(intent["symbol"],intent["side"],order)
+    if not position:
+        disable_live_orders("RECOVERY_EXACT_POSITION_NOT_FOUND")
+        return {"ok":False,"error":"RECOVERY_EXACT_POSITION_NOT_FOUND","halt_new_entries":True}
+    if intent["status"]=="SUBMITTING":
+        intent=transition_trade_intent(intent["id"],"FILLED",
+            order_id=str(order.get("orderId") or ""),
+            position_id=str(position.get("positionId") or ""),
+            entry_price=float(order.get("dealAvgPrice") or 0))
+    try:
+        protection=verify_position_tpsl(position,intent.get("stop_loss"),intent.get("take_profit"))
+    except Exception:
+        protection={"verified":False,"status":"TP_SL_VERIFICATION_FAILED"}
+    if protection.get("verified"):
+        if intent["status"]=="FILLED":
+            updated=transition_trade_intent(intent["id"],"PROTECTED")
+        else:
+            updated=intent
+        return {"ok":True,"status":updated["status"],"position_id":str(position["positionId"]),
+                "tpsl_verified":True,"order_sent":False}
+    with DB_LOCK, db_connect() as con:
+        prior=con.execute("SELECT id FROM emergency_incidents WHERE intent_id=? AND status='OPEN' LIMIT 1",
+                          (intent["id"],)).fetchone()
+    if prior:
+        incident={"incident_id":prior["id"],"new_entries_disabled":True,
+                  "alert_status":"ALREADY_PERSISTED","automatic_close":False}
+    else:
+        incident=trigger_unprotected_position_alert(intent=intent,position=position,
+                    reason=str(protection.get("status") or "TP_SL_NOT_VERIFIED"))
+    return {"ok":False,"status":"FILLED","error":"POSITION_TP_SL_NOT_VERIFIED",
+            "protection":protection,"incident":incident,"order_sent":False}
+
 def find_position_for_fill(symbol, side, order):
     """Match a filled open order to exactly one live position."""
     if not isinstance(order,dict) or int(order.get("state",0))!=3:
