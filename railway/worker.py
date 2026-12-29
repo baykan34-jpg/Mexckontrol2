@@ -792,7 +792,7 @@ def find_position_for_fill(symbol, side, order):
         return None
     if float(order.get("dealVol") or 0)<=0 or float(order.get("dealAvgPrice") or 0)<=0:
         return None
-    positions=mexc_private_get("/api/v1/private/position/open_positions") or []
+    positions=mexc_open_position_rows()
     want_type=1 if side=="LONG" else 2
     order_pid=str(order.get("positionId") or "")
     # Never infer ownership from symbol/side alone: an existing manual position
@@ -879,6 +879,23 @@ def verify_position_tpsl(position, stop_loss, take_profit):
         return assessment
     return {"verified":False,"position_id":pid,"status":assessment.get("status","TP_SL_NOT_VERIFIED"),
             "active_candidates":assessment.get("active_tpsl_orders",0)}
+
+def mexc_open_position_rows():
+    """Normalize the MEXC open_positions data payload; reject unknown shapes."""
+    raw=mexc_private_get("/api/v1/private/position/open_positions")
+    if raw is None or raw==[]:
+        return []
+    if isinstance(raw,list):
+        return raw
+    if isinstance(raw,dict):
+        for key in ("resultList","list","positions"):
+            value=raw.get(key)
+            if isinstance(value,list):
+                return value
+        if raw.get("total",0)==0 and not any(isinstance(v,list) for v in raw.values()):
+            return []
+    raise RuntimeError("MEXC_OPEN_POSITIONS_RESPONSE_FORMAT_INVALID")
+
 
 def active_open_positions(positions):
     """Only count genuinely open positions; never treat closed/zero-volume rows as live."""
@@ -993,7 +1010,7 @@ def execute_preflighted_trade_intent(intent_id):
         return {"ok":False,"status":"EXECUTION_RECOVERY_REQUIRED","recovery":recovery,"order_sent":False}
     try:
         mode=configured_position_mode()
-        positions=active_open_positions(mexc_private_get("/api/v1/private/position/open_positions") or [])
+        positions=active_open_positions(mexc_open_position_rows())
         if len(positions)>=MAX_OPEN_POSITIONS:
             return {"ok":False,"status":"MAX_OPEN_POSITIONS_REACHED","order_sent":False}
         pnl=bot_daily_loss_status()
