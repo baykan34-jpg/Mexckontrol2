@@ -325,9 +325,10 @@ class TradeSafetyTests(unittest.TestCase):
 
     def test_daily_pnl_fetches_all_history_pages(self):
         self._bot_position("102")
+        self._bot_position("104", "ETH_USDT")
         pages=[
             {"resultList":[{"positionId":"102","realised":-4.0}],"totalPage":2,"currentPage":1},
-            {"resultList":[{"positionId":"102","realised":-3.0}],"totalPage":2,"currentPage":2},
+            {"resultList":[{"positionId":"104","realised":-3.0}],"totalPage":2,"currentPage":2},
         ]
         with mock.patch.object(worker,"mexc_private_get",side_effect=[*pages,[]]) as api:
             result=worker.bot_daily_loss_status()
@@ -376,8 +377,8 @@ class TradeSafetyTests(unittest.TestCase):
         with mock.patch.object(worker,"mexc_private_get",return_value=[]) as api:
             result=worker.verify_position_tpsl(position,90,110)
         self.assertFalse(result["verified"])
-        api.assert_called_once_with("/api/v1/private/stoporder/list/orders",
-                                    {"symbol":"BTC_USDT","is_finished":0,"page_num":1,"page_size":100})
+        api.assert_called_once_with("/api/v1/private/stoporder/open_orders",
+                                    {"symbol":"BTC_USDT"})
 
 
 if __name__ == "__main__":
