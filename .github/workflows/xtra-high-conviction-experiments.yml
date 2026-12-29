@@ -1,0 +1,30 @@
+name: XTRA high-conviction signal experiments
+on:
+  push:
+    branches:
+      - backtest-high-conviction-signals
+    paths:
+      - .github/workflows/xtra-high-conviction-experiments.yml
+      - railway/backtest_high_conviction.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  experiments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run 36 read-only signal tests
+        run: python railway/backtest_high_conviction.py
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xtra-high-conviction-results
+          path: high-conviction-results.json
+          if-no-files-found: ignore
+          retention-days: 14
