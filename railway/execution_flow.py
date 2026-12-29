@@ -27,9 +27,9 @@ def execute_claimed_intent(
     find_position: Callable[..., dict | None],
     place_tpsl: Callable[..., Any],
     verify_tpsl: Callable[..., dict],
-    cancel_entry: Callable[..., Any] | None = None,
     mark_filled: Callable[..., Any],
     mark_protected: Callable[..., Any],
+    cancel_entry: Callable[..., Any] | None = None,
     on_unprotected: Callable[..., Any] | None = None,
 ) -> dict:
     """Submit once, reconcile uncertain outcomes, and protect the full live position.
