@@ -1,0 +1,30 @@
+name: XTRA trend and sideways filter experiments
+on:
+  push:
+    branches:
+      - backtest-trend-sideways-filters
+    paths:
+      - .github/workflows/xtra-trend-filter-experiments.yml
+      - railway/backtest_trend_filters.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  experiments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run 36 read-only filter tests
+        run: python railway/backtest_trend_filters.py
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xtra-trend-sideways-filter-results
+          path: trend-filter-results.json
+          if-no-files-found: ignore
+          retention-days: 14
