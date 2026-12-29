@@ -227,7 +227,7 @@ class ExecutionFlowTests(unittest.TestCase):
             place_tpsl=self.place, verify_tpsl=self.verify,
             mark_filled=self.filled, mark_protected=self.protected,
         )
-        self.assertEqual(result["status"], "PARTIAL_ORDER_REMAINDER_STILL_OPEN")
+        self.assertEqual(result["status"], "RECOVERY_CANCEL_HANDLER_MISSING")
         self.assertEqual(result["volume"], 0.003)
         self.submit.assert_not_called()
         self.place.assert_not_called()
