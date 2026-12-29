@@ -132,9 +132,9 @@ def run_backtest(exchange, symbol, days=30, fee_rate=0.0005, slippage_rate=0.000
             if second_hit:
                 outcome="TARGET2"; exit_price=t2; exit_index=j; break
             if first_hit and not t1_hit:
-                t1_hit=True
-            # Target 1 alone is not a full exit; hold remaining size for stop/target 2.
-        if outcome=="OPEN": outcome="TARGET1_ONLY" if t1_hit else "OPEN_AT_END"
+                # Simplified model: close the full position at target 1.
+                outcome="TARGET1_ONLY"; exit_price=t1; exit_index=j; break
+        if outcome=="OPEN": outcome="OPEN_AT_END"
         direction=1 if side=="LONG" else -1
         gross=(exit_price/entry-1)*direction
         # Conservative simple round-trip costs, applied to full position.
