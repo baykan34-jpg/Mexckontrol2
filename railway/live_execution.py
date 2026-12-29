@@ -163,6 +163,11 @@ def place_position_tpsl(position_id, volume, stop_loss, take_profit):
         "profitTrend": 2,
         "stopLossPrice": str(stop_loss),
         "takeProfitPrice": str(take_profit),
+        "volType": 2,
+        "takeProfitType": 0,
+        "takeProfitOrderPrice": "0",
+        "stopLossType": 0,
+        "stopLossOrderPrice": "0",
         "priceProtect": 1,
     }
     data = _signed_post("/api/v1/private/stoporder/place", payload)
