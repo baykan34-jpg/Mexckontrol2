@@ -441,30 +441,64 @@ def init_trade_db():
             status TEXT NOT NULL DEFAULT 'OPEN', created_at TEXT NOT NULL)""")
 
 def bot_daily_loss_status():
-    """Daily realized PnL ledger for bot-created trades only; manual MEXC positions are excluded."""
-    day=datetime.now(timezone.utc).date().isoformat()
+    """Realized and unrealized PnL for bot-owned position IDs only; manual positions excluded."""
+    now=datetime.now(timezone.utc)
+    day=now.date().isoformat()
+    start_ms=int(datetime(now.year,now.month,now.day,tzinfo=timezone.utc).timestamp()*1000)
+    end_ms=int(now.timestamp()*1000)
+    realized=0.0
+    unrealized=0.0
+    synced=0
     with DB_LOCK, db_connect() as con:
-        row=con.execute("SELECT COALESCE(SUM(pnl_usdt),0) AS pnl, COUNT(*) AS trades FROM bot_daily_pnl WHERE trade_day_utc=?",(day,)).fetchone()
-        pnl=float(row["pnl"] or 0)
-        limit=MAX_DAILY_LOSS_USDT
-        halted=pnl <= -limit
-        return {"ok":not halted,"trade_day_utc":day,"realized_pnl_usdt":round(pnl,8),
-                "daily_loss_limit_usdt":limit,"remaining_loss_budget_usdt":round(max(0,limit+pnl),8),
-                "halt_new_entries":halted,"source":"bot_trade_ledger_only"}
-
-def record_bot_realized_pnl(trade_intent_id,pnl_usdt):
-    """Persist one realized result for a bot-owned trade; idempotent by intent ID."""
-    trade_intent_id=str(trade_intent_id).strip()
-    pnl=float(pnl_usdt)
-    if not trade_intent_id or not math.isfinite(pnl):
-        raise ValueError("INVALID_BOT_REALIZED_PNL")
-    with DB_LOCK, db_connect() as con:
-        intent=con.execute("SELECT id,status FROM trade_intents WHERE id=?",(trade_intent_id,)).fetchone()
-        if not intent or intent["status"] not in ("PROTECTED","FAILED"):
-            raise ValueError("BOT_TRADE_INTENT_NOT_FOUND_OR_NOT_CLOSED")
-        con.execute("INSERT OR IGNORE INTO bot_daily_pnl(trade_intent_id,pnl_usdt,trade_day_utc,created_at) VALUES(?,?,?,?)",
-                    (trade_intent_id,pnl,datetime.now(timezone.utc).date().isoformat(),datetime.now(timezone.utc).isoformat()))
-    return bot_daily_loss_status()
+        intents=con.execute("SELECT id,position_id,status,symbol FROM trade_intents WHERE position_id IS NOT NULL AND position_id!=''").fetchall()
+        known={str(x["position_id"]):dict(x) for x in intents}
+    if known:
+        try:
+            history=mexc_private_get("/api/v1/private/position/list/history_positions",
+                {"start_time":start_ms,"end_time":end_ms,"page_num":1,"page_size":100}) or {}
+            history_rows=history.get("resultList",[]) if isinstance(history,dict) else history
+            if not isinstance(history_rows,list): raise RuntimeError("MEXC_HISTORY_FORMAT_INVALID")
+            for item in history_rows:
+                if not isinstance(item,dict): continue
+                pid=str(item.get("positionId") or "")
+                if pid not in known: continue
+                raw=item.get("realised")
+                if raw is None: raise RuntimeError("MEXC_REALIZED_PNL_MISSING")
+                value=float(raw)
+                if not math.isfinite(value): raise RuntimeError("MEXC_REALIZED_PNL_INVALID")
+                with DB_LOCK, db_connect() as con:
+                    con.execute("INSERT INTO bot_daily_pnl(trade_intent_id,pnl_usdt,trade_day_utc,created_at) VALUES(?,?,?,?) ON CONFLICT(trade_intent_id) DO UPDATE SET pnl_usdt=excluded.pnl_usdt,trade_day_utc=excluded.trade_day_utc",
+                        (pid,value,day,now.isoformat()))
+                realized+=value
+                synced+=1
+        except Exception as exc:
+            return {"ok":False,"error":"DAILY_PNL_RECONCILIATION_FAILED","detail":str(exc)[:100],
+                    "daily_loss_limit_usdt":MAX_DAILY_LOSS_USDT,"halt_new_entries":True,
+                    "source":"bot_position_ids_only"}
+        try:
+            open_rows=mexc_private_get("/api/v1/private/position/open_positions") or []
+            if not isinstance(open_rows,list): raise RuntimeError("MEXC_OPEN_POSITIONS_FORMAT_INVALID")
+            for pos in open_rows:
+                pid=str(pos.get("positionId") or "")
+                if pid not in known or int(pos.get("state",0))!=1 or float(pos.get("holdVol") or 0)<=0: continue
+                raw=pos.get("unrealisedPnl")
+                if raw is None: raw=pos.get("unRealizedPnl")
+                if raw is None: raise RuntimeError("MEXC_UNREALIZED_PNL_MISSING")
+                value=float(raw)
+                if not math.isfinite(value): raise RuntimeError("MEXC_UNREALIZED_PNL_INVALID")
+                unrealized+=value
+        except Exception as exc:
+            return {"ok":False,"error":"DAILY_PNL_RECONCILIATION_FAILED","detail":str(exc)[:100],
+                    "daily_loss_limit_usdt":MAX_DAILY_LOSS_USDT,"halt_new_entries":True,
+                    "source":"bot_position_ids_only"}
+    total=realized+unrealized
+    halted=total <= -MAX_DAILY_LOSS_USDT
+    return {"ok":not halted,"trade_day_utc":day,"realized_pnl_usdt":round(realized,8),
+            "unrealized_pnl_usdt":round(unrealized,8),"total_pnl_usdt":round(total,8),
+            "daily_loss_limit_usdt":MAX_DAILY_LOSS_USDT,
+            "remaining_loss_budget_usdt":round(max(0,MAX_DAILY_LOSS_USDT+total),8),
+            "bot_positions_reconciled":len(known),"closed_positions_synced":synced,
+            "halt_new_entries":halted,"source":"bot_position_ids_only"}
 
 def create_trade_intent(symbol,side,idempotency_key,margin_usdt=25,leverage=10,stop_loss=None,take_profit=None):
     symbol=str(symbol).upper(); side=str(side).upper(); idem=str(idempotency_key).strip()
