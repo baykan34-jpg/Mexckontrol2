@@ -16,7 +16,7 @@ class ExecutionFlowTests(unittest.TestCase):
             "id": "intent-1", "status": "SUBMITTING", "symbol": "BTC_USDT",
             "side": "LONG", "external_oid": "XTRA12345678901234567890123456",
             "stop_loss": 60000, "take_profit": 62000, "volume": "0.01",
-            "position_mode": 1,
+            "position_mode": 1, "margin_usdt": 40, "leverage": 10,
         }
         self.order = {"orderId": "order-1", "state": 3, "dealVol": 0.01, "dealAvgPrice": 61000}
         self.position = {
@@ -153,6 +153,18 @@ class ExecutionFlowTests(unittest.TestCase):
         self.place.assert_called_once_with(
             position_id=77, volume=0.003, stop_loss=60000.0, take_profit=62000.0
         )
+
+    def test_sizing_uses_approved_margin_not_hardcoded_default(self):
+        result = self.run_flow()
+        self.assertEqual(result["status"], "PROTECTED")
+        self.sizing.assert_called_once_with("BTC_USDT", 40.0, 10)
+
+    def test_invalid_margin_fails_closed_before_submission(self):
+        self.intent["margin_usdt"] = 75
+        result = self.run_flow()
+        self.assertEqual(result["status"], "RISK_LIMIT_INVALID")
+        self.submit.assert_not_called()
+        self.sizing.assert_not_called()
 
 
 if __name__ == "__main__":
