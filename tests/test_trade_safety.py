@@ -552,3 +552,18 @@ class TradeSafetyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+    def test_mexc_open_positions_accepts_documented_list_payload(self):
+        rows=[{"symbol":"BTC_USDT","state":1,"holdVol":1}]
+        with mock.patch.object(worker,"mexc_private_get",return_value=rows):
+            self.assertEqual(worker.mexc_open_position_rows(),rows)
+
+    def test_mexc_open_positions_accepts_result_list_wrapper(self):
+        rows=[{"symbol":"ETH_USDT","state":1,"holdVol":2}]
+        with mock.patch.object(worker,"mexc_private_get",return_value={"resultList":rows,"total":1}):
+            self.assertEqual(worker.mexc_open_position_rows(),rows)
+
+    def test_mexc_open_positions_rejects_unknown_response_shape(self):
+        with mock.patch.object(worker,"mexc_private_get",return_value={"unexpected":"shape"}):
+            with self.assertRaisesRegex(RuntimeError,"MEXC_OPEN_POSITIONS_RESPONSE_FORMAT_INVALID"):
+                worker.mexc_open_position_rows()
+
