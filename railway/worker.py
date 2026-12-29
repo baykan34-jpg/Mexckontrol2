@@ -236,8 +236,8 @@ def monitor_mexc_positions_cloud():
     if not os.environ.get("MEXC_ACCESS_KEY") or not os.environ.get("MEXC_SECRET_KEY"):
         return {"checked":0,"alerts":0,"status":"MEXC_API_KEYS_MISSING"}
     try:
-        positions=active_open_positions(mexc_private_get("/api/v1/private/position/open_positions") or [])
-        stops=mexc_private_get("/api/v1/private/stoporder/open_orders") or []
+        positions=bot_owned_open_positions(mexc_private_get("/api/v1/private/position/open_positions") or [])
+        stops=mexc_private_get("/api/v1/private/stoporder/list/orders",{"is_finished":0,"page_num":1,"page_size":100}) or []
     except Exception as exc:
         print("[position-monitor] read failed: "+str(exc)[:120],flush=True)
         return {"checked":0,"alerts":0,"status":"READ_FAILED"}
@@ -711,7 +711,6 @@ def assess_position_tpsl(position, stop_orders):
                 or str(order.get("symbol") or "").upper() != symbol
                 or int(order.get("positionType") or 0) != ptype
                 or int(order.get("state",0)) != 1
-                or int(order.get("volType",0)) != 2
                 or int(order.get("errorCode") or 0) != 0
                 or int(order.get("isFinished",0)) != 0):
                 continue
@@ -744,7 +743,7 @@ def verify_position_tpsl(position, stop_loss, take_profit):
     """Read-only verification of active TP and SL for the exact position."""
     pid=str(position.get("positionId") or ""); symbol=str(position.get("symbol") or "")
     want_type=int(position.get("positionType") or 0)
-    rows=mexc_private_get("/api/v1/private/stoporder/open_orders",{"symbol":symbol}) or []
+    rows=mexc_private_get("/api/v1/private/stoporder/list/orders",{"symbol":symbol,"is_finished":0,"page_num":1,"page_size":100}) or []
     assessment=assess_position_tpsl(position,rows)
     if assessment.get("verified") and abs(float(assessment.get("stop_loss") or 0)-float(stop_loss))<1e-10 and abs(float(assessment.get("take_profit") or 0)-float(take_profit))<1e-10:
         return assessment
@@ -761,6 +760,14 @@ def active_open_positions(positions):
         except (TypeError,ValueError):
             raise RuntimeError("POSITION_STATE_UNREADABLE")
     return active
+
+def bot_owned_open_positions(positions):
+    """Return only open MEXC positions whose IDs are recorded by this bot."""
+    active=active_open_positions(positions)
+    with DB_LOCK, db_connect() as con:
+        rows=con.execute("SELECT DISTINCT position_id FROM trade_intents WHERE position_id IS NOT NULL AND position_id!='' ").fetchall()
+    owned={str(row["position_id"]) for row in rows}
+    return [p for p in active if str(p.get("positionId") or "") in owned]
 
 def validate_new_position_candidate(symbol, positions):
     """Pure fail-closed gate: any same-symbol position blocks both LONG and SHORT."""
@@ -797,8 +804,8 @@ def trade_preflight(body):
         position_mode=configured_position_mode()
         assets=mexc_private_get("/api/v1/private/account/assets")
         positions=mexc_private_get("/api/v1/private/position/open_positions")
-        stops=mexc_private_get("/api/v1/private/stoporder/open_orders")
-        positions=active_open_positions(positions)
+        stops=mexc_private_get("/api/v1/private/stoporder/list/orders",{"is_finished":0,"page_num":1,"page_size":100})
+        positions=bot_owned_open_positions(positions)
         position_gate=validate_new_position_candidate(symbol,positions)
         if not position_gate.get("ok"): return position_gate
         usdt=[a for a in (assets or []) if str(a.get("currency","")).upper()=="USDT"]
@@ -824,7 +831,7 @@ def mexc_connection_probe():
     try:
         assets=mexc_private_get("/api/v1/private/account/assets")
         positions=mexc_private_get("/api/v1/private/position/open_positions")
-        stops=mexc_private_get("/api/v1/private/stoporder/open_orders")
+        stops=mexc_private_get("/api/v1/private/stoporder/list/orders",{"is_finished":0,"page_num":1,"page_size":100})
         return {
             "configured":True,"authenticated":True,
             "account_read":True,"positions_read":True,"tpsl_read":True,
@@ -893,7 +900,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
             try:
                 positions=mexc_private_get("/api/v1/private/position/open_positions") or []
-                stops=mexc_private_get("/api/v1/private/stoporder/open_orders") or []
+                stops=mexc_private_get("/api/v1/private/stoporder/list/orders",{"is_finished":0,"page_num":1,"page_size":100}) or []
                 safe=[]
                 for p in positions:
                     if int(p.get("state",1))!=1 or float(p.get("holdVol") or 0)<=0: continue
