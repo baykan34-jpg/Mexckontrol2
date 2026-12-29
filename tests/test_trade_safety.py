@@ -112,7 +112,7 @@ class TradeSafetyTests(unittest.TestCase):
         self.assertFalse(worker.get_live_order_switch())
 
     def test_intent_is_durable_and_idempotent(self):
-        first, created = worker.create_trade_intent("BTC_USDT", "LONG", "test-key-00000001", 60000, 62000)
+        first, created = worker.create_trade_intent("BTC_USDT", "LONG", "test-key-00000001")
         again, created_again = worker.create_trade_intent("BTC_USDT", "LONG", "test-key-00000001", 60000, 62000)
         self.assertTrue(created)
         self.assertFalse(created_again)
@@ -158,7 +158,7 @@ class TradeSafetyTests(unittest.TestCase):
 
     def test_execution_lifecycle_requires_fill_before_protection(self):
         intent, _ = worker.create_trade_intent(
-            "ETH_USDT", "SHORT", "test-key-life-0001", 2100, 1900
+            "ETH_USDT", "SHORT", "test-key-life-0001"
         )
         worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
         worker.claim_trade_intent_for_submission(intent["id"])
