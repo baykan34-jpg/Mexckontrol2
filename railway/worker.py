@@ -102,7 +102,7 @@ def scan_mexc():
                 print("[scanner] MEXC progress "+str(done)+"/"+str(len(rows))+" failed="+str(failed),flush=True)
     results.sort(key=lambda x:x["score"],reverse=True)
     longs=[x for x in results if x["side"]=="LONG"]; shorts=[x for x in results if x["side"]=="SHORT"]
-    return {"scanned":len(rows)-failed,"contracts_total":len(rows),"failed":failed,"signals":len(longs)+len(shorts),"longs":longs,"shorts":shorts,"all":results}
+    update_signal_tracking("mexc",rows,results)\n    update_signal_tracking("binance",rows,results)\n    return {"scanned":len(rows)-failed,"contracts_total":len(rows),"failed":failed,"signals":len(longs)+len(shorts),"longs":longs,"shorts":shorts,"all":results}
 
 def scan_binance():
     set_scan_progress("Binance",0,0,0)
@@ -135,6 +135,71 @@ def scan_binance():
     results.sort(key=lambda x:x["score"],reverse=True)
     longs=[x for x in results if x["side"]=="LONG"]; shorts=[x for x in results if x["side"]=="SHORT"]
     return {"scanned":len(rows)-failed,"contracts_total":len(rows),"failed":failed,"signals":len(longs)+len(shorts),"longs":longs,"shorts":shorts,"all":results}
+
+def update_signal_tracking(exchange, ticker_rows, signals):
+    """Persist signal lifecycles and evaluate every tracked symbol against each fresh ticker scan."""
+    now=datetime.now(timezone.utc).isoformat()
+    prices={}
+    for row in ticker_rows or []:
+        symbol=str(row.get("symbol") or "").upper()
+        raw=row.get("lastPrice") if exchange=="mexc" else row.get("lastPrice")
+        try:
+            price=float(raw or 0)
+            if symbol and price>0 and math.isfinite(price): prices[symbol]=price
+        except (TypeError,ValueError):
+            continue
+    with DB_LOCK, db_connect() as con:
+        con.execute("""CREATE TABLE IF NOT EXISTS signal_tracking(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, exchange TEXT NOT NULL,
+            symbol TEXT NOT NULL, side TEXT NOT NULL, score REAL NOT NULL DEFAULT 0,
+            entry REAL NOT NULL, last_price REAL NOT NULL, stop REAL NOT NULL,
+            target1 REAL NOT NULL, target2 REAL NOT NULL, status TEXT NOT NULL,
+            first_seen TEXT NOT NULL, last_seen TEXT NOT NULL)""")
+        rows=con.execute("SELECT * FROM signal_tracking WHERE exchange=? AND status IN ('TAKİPTE','HEDEF 1')",(exchange,)).fetchall()
+        for item in rows:
+            price=prices.get(item["symbol"])
+            if price is None: continue
+            long=item["side"]=="LONG"
+            stop_hit=price<=item["stop"] if long else price>=item["stop"]
+            t2_hit=price>=item["target2"] if long else price<=item["target2"]
+            t1_hit=price>=item["target1"] if long else price<=item["target1"]
+            status=item["status"]
+            if stop_hit and t2_hit: status="SEVİYE ATLADI"
+            elif stop_hit: status="STOP"
+            elif t2_hit: status="HEDEF 2"
+            elif t1_hit: status="HEDEF 1"
+            con.execute("UPDATE signal_tracking SET last_price=?,last_seen=?,status=? WHERE id=?",
+                        (price,now,status,item["id"]))
+        for sig in signals or []:
+            if not isinstance(sig,dict) or sig.get("side") not in ("LONG","SHORT"): continue
+            symbol=str(sig.get("symbol") or "").upper()
+            try: entry=float(prices.get(symbol) or sig.get("price") or 0)
+            except (TypeError,ValueError): continue
+            if not symbol or entry<=0 or not math.isfinite(entry): continue
+            exists=con.execute("SELECT id FROM signal_tracking WHERE exchange=? AND symbol=? AND side=? AND status IN ('TAKİPTE','HEDEF 1') LIMIT 1",
+                               (exchange,symbol,sig["side"])).fetchone()
+            if exists: continue
+            risk=entry*0.003
+            long=sig["side"]=="LONG"
+            stop=entry-risk if long else entry+risk
+            target1=entry+risk if long else entry-risk
+            target2=entry+2*risk if long else entry-2*risk
+            con.execute("""INSERT INTO signal_tracking
+                (exchange,symbol,side,score,entry,last_price,stop,target1,target2,status,first_seen,last_seen)
+                VALUES(?,?,?,?,?,?,?,?,?,'TAKİPTE',?,?)""",
+                (exchange,symbol,sig["side"],float(sig.get("score") or 0),entry,entry,stop,target1,target2,now,now))
+        # Bound storage while retaining the latest 1,000 signal histories.
+        con.execute("DELETE FROM signal_tracking WHERE id NOT IN (SELECT id FROM signal_tracking ORDER BY id DESC LIMIT 1000)")
+
+def list_signal_tracking(limit=100):
+    with DB_LOCK, db_connect() as con:
+        try:
+            rows=con.execute("SELECT * FROM signal_tracking ORDER BY last_seen DESC,id DESC LIMIT ?",
+                             (max(1,min(300,int(limit))),)).fetchall()
+        except sqlite3.OperationalError:
+            return []
+        return [dict(x) for x in rows]
+
 
 def set_scanning_enabled(enabled):
     """Pause/resume new market scans only; never touches exchange positions or TP/SL."""
@@ -683,7 +748,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/status","/api/status"):
             with LOCK: data=dict(STATE); data["orders_enabled"]=False
             self.send_json(data); return
-        if self.path in ("/api/signals","/signals"):
+        if self.path=="/api/signals/tracker":\n            self.send_json({"ok":True,"items":list_signal_tracking(100),"orders_enabled":False}); return\n        if self.path in ("/api/signals","/signals"):
             with LOCK: data={"last_scan":STATE["last_scan"],"last_error":STATE["last_error"],"exchanges":STATE["exchanges"],"scanning":STATE["scanning"],"scanning_enabled":STATE["scanning_enabled"],"scan_progress":dict(STATE.get("scan_progress") or {}),"orders_enabled":False}
             self.send_json(data); return
         self.send_response(404); self.end_headers()
