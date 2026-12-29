@@ -2,6 +2,10 @@ import importlib.util
 import os
 import tempfile
 import unittest
+import json
+import threading
+from http.server import ThreadingHTTPServer
+from urllib.request import Request, urlopen
 from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location("xtra_worker", os.path.join(os.path.dirname(__file__), "..", "railway", "worker.py"))
@@ -478,6 +482,72 @@ class TradeSafetyTests(unittest.TestCase):
         self.assertFalse(result["verified"])
         api.assert_called_once_with("/api/v1/private/stoporder/open_orders",
                                     {"symbol":"BTC_USDT"})
+
+
+    def test_fake_mexc_http_intent_flow_never_submits_real_order(self):
+        # Exercise the production HTTP handler end-to-end against fake exchange
+        # account responses. The intent route must remain manual-only.
+        env = mock.patch.dict(os.environ, {
+            "XTRA_APP_TOKEN": "integration-token",
+            "MEXC_ACCESS_KEY": "fake-access",
+            "MEXC_SECRET_KEY": "fake-secret",
+            "MEXC_POSITION_MODE": "1",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+
+        def fake_get(path, params=None):
+            if path == "/api/v1/private/account/assets":
+                return [{"currency": "USDT", "availableBalance": 1000}]
+            if path == "/api/v1/private/position/open_positions":
+                return []
+            if path == "/api/v1/private/stoporder/open_orders":
+                return []
+            raise AssertionError("Unexpected fake MEXC endpoint: " + path)
+
+        api_get = mock.patch.object(worker, "mexc_private_get", side_effect=fake_get)
+        api_get.start()
+        self.addCleanup(api_get.stop)
+        daily = mock.patch.object(worker, "bot_daily_loss_status",
+                                  return_value={"ok": True, "total_pnl_usdt": 0,
+                                                "halt_new_entries": False})
+        daily.start()
+        self.addCleanup(daily.stop)
+        sizing = mock.patch.object(worker, "mexc_contract_sizing", return_value={
+            "price": "61000", "volume": "0.01", "estimated_margin_usdt": 25.0
+        })
+        sizing.start()
+        self.addCleanup(sizing.stop)
+        submit = mock.patch.object(worker, "mexc_private_post")
+        post_mock = submit.start()
+        self.addCleanup(submit.stop)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), worker.Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(lambda: thread.join(timeout=2))
+
+        payload = {
+            "symbol": "BTC_USDT", "side": "LONG", "margin": 25, "leverage": 10,
+            "stop_loss": 60000, "take_profit": 62000,
+            "idempotency_key": "fake-http-flow-000001",
+        }
+        request = Request("http://127.0.0.1:%s/api/trade/intent" % server.server_port,
+                          data=json.dumps(payload).encode(), method="POST",
+                          headers={"Content-Type": "application/json",
+                                   "X-XTRA-Token": "integration-token"})
+        with urlopen(request, timeout=5) as response:
+            result = json.loads(response.read().decode())
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["intent"]["status"], "PREFLIGHTED")
+        self.assertFalse(result["orders_enabled"])
+        self.assertFalse(result["order_sent"])
+        self.assertIn("Manuel işlem modu", result["message"])
+        post_mock.assert_not_called()
+        self.assertFalse(worker.get_live_order_switch())
 
 
 if __name__ == "__main__":
