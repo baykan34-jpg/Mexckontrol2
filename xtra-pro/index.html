@@ -32,7 +32,7 @@ body{background:#080f1a;padding-bottom:88px;padding-top:env(safe-area-inset-top)
 <div class="card" style="display:grid;gap:9px">
  <div class="grid2">
   <label class="hint">Borsa<select id="btExchange" class="trade-input"><option value="mexc">MEXC Futures</option><option value="binance">Binance Futures</option></select></label>
-  <label class="hint">Geçmiş gün<select id="btDays" class="trade-input"><option value="7">7 gün</option><option value="30" selected>30 gün</option><option value="60">60 gün</option><option value="90">90 gün</option></select></label>
+  <label class="hint">Geçmiş gün<select id="btDays" class="trade-input"><option value="7">7 gün</option><option value="14">14 gün</option><option value="30" selected>30 gün</option></select></label>
  </div>
  <label class="hint">Pariteler (virgülle ayır, en fazla 10)<input id="btSymbols" class="trade-input" value="BTC_USDT, ETH_USDT, SOL_USDT" placeholder="BTC_USDT, ETH_USDT"></label>
  <button id="btRun" onclick="runHistoricalBacktest()" style="background:#17334d;border-color:#3975a5;color:#c4e3ff;padding:13px">GEÇMİŞ TESTİ BAŞLAT</button>
