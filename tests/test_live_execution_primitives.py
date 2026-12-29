@@ -126,3 +126,35 @@ class LiveExecutionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_cancel_exact_external_oid_requires_live_switch_and_confirms_response(self):
+        with patch.dict(os.environ, {"XTRA_LIVE_TRADING": "0"}), \
+             patch.object(live, "_signed_post") as post:
+            with self.assertRaisesRegex(live.MexcExecutionError, "LIVE_TRADING_DISABLED"):
+                live.cancel_order_by_external_oid("BTC_USDT", "XTRA0123456789ABCDEF")
+            post.assert_not_called()
+        with patch.dict(os.environ, {"XTRA_LIVE_TRADING": "1"}), \
+             patch.object(live, "_signed_post", return_value=[{"orderId": "123", "errorCode": 0, "errorMsg": "success"}]) as post:
+            result = live.cancel_order_by_external_oid("BTC_USDT", "XTRA0123456789ABCDEF")
+            self.assertTrue(result["cancel_requested"])
+            self.assertEqual(result["order_id"], "123")
+            self.assertEqual(post.call_args.args[0], "/api/v1/private/order/cancel_with_external")
+            self.assertEqual(post.call_args.args[1], {"symbol": "BTC_USDT", "externalOid": "XTRA0123456789ABCDEF"})
+
+    def test_cancel_rejects_ambiguous_or_failed_exchange_response(self):
+        with patch.dict(os.environ, {"XTRA_LIVE_TRADING": "1"}), \
+             patch.object(live, "_signed_post", return_value=[{"orderId": "123", "errorCode": 2041}]):
+            with self.assertRaisesRegex(live.MexcExecutionError, "CANCEL_NOT_CONFIRMED"):
+                live.cancel_order_by_external_oid("BTC_USDT", "XTRA0123456789ABCDEF")
+        with patch.dict(os.environ, {"XTRA_LIVE_TRADING": "1"}), \
+             patch.object(live, "_signed_post", return_value=[]):
+            with self.assertRaisesRegex(live.MexcExecutionError, "CANCEL_RESPONSE_AMBIGUOUS"):
+                live.cancel_order_by_external_oid("BTC_USDT", "XTRA0123456789ABCDEF")
+
+    def test_cancel_rejects_invalid_identifiers_without_exchange_call(self):
+        with patch.dict(os.environ, {"XTRA_LIVE_TRADING": "1"}), \
+             patch.object(live, "_signed_post") as post:
+            with self.assertRaisesRegex(live.MexcExecutionError, "INVALID_ORDER_CANCEL"):
+                live.cancel_order_by_external_oid("BTC/USDT", "bad-id")
+            post.assert_not_called()
