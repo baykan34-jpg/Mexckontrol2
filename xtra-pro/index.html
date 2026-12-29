@@ -68,7 +68,7 @@ body{background:#080f1a;padding-bottom:88px;padding-top:env(safe-area-inset-top)
 <div class="section" id="live-trade"><h2>Bulut işlem bağlantısı</h2><span class="hint">Termux gerektirmez</span></div>
 <div class="card" style="display:grid;gap:9px">
  <button onclick="submitCloudPreflight()" style="background:#17334d;border-color:#3975a5;color:#c4e3ff;padding:13px">MEXC BULUT ÖN KONTROLÜ / İŞLEM TASLAĞI</button>
- <div class="hint" id="cloudTradeStatus">Bulut tarayıcı bağlı. MEXC özel hesap/emir motoru henüz sunucuya kurulmadı; gerçek emir gönderimi kapalıdır.</div>
+ <div class="hint" id="cloudTradeStatus">Bulut tarayıcı bağlı. MEXC işlem altyapısı sunucuda mevcut; iki güvenlik kilidi kapalı olduğu için gerçek emir gönderimi devre dışıdır.</div>
  <div class="grid2"><div class="metric"><small>İşlem altyapısı</small><b id="cloudTradeEngine">Kurulum bekliyor</b></div><div class="metric"><small>Emir güvenliği</small><b>Kapalı</b></div></div>
  <div class="hint">API anahtarları yalnızca Railway servisinin Variables alanında tutulmalıdır. APK, Termux veya GitHub içine API Secret konulmaz.</div>
  <a href="https://railway.com/project/b29fbc99-cdc4-4d6c-9f81-f4c092c76956/service/a30973ad-ebf8-4323-a2a5-49fdffd6dd05?environmentId=c0c126d4-6079-4a11-a2fe-635524a1c4ec" target="_blank" rel="noopener" style="color:#6ff0c5">RAILWAY SERVİSİNİ AÇ ↗</a>
@@ -164,8 +164,14 @@ async function submitCloudPreflight(){
   let r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/trade/intent',{method:'POST',headers:{'Content-Type':'application/json','X-XTRA-Token':getAppToken()},body:JSON.stringify({symbol,side,margin,leverage,stop_loss:stop,take_profit:target,idempotency_key:'xtra-'+crypto.randomUUID()})});
   let j=await r.json();
   if(!r.ok||!j.ok)throw Error(j.error||'Ön kontrol başarısız');
-  $('cloudTradeStatus').textContent='Ön kontrol başarılı. Taslak ID: '+j.intent.id+' · '+symbol+' '+side+' · '+margin+' USDT / '+leverage+'x. GERÇEK EMİR GÖNDERİLMEDİ; güvenlik kilidi kapalı.';
-  $('cloudTradeEngine').textContent='Taslak hazır · emir kapalı';
+  let safety='Güvenlik durumu alınamadı.';
+  try{
+   const sr=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/trade/execution-status',{headers:{'X-XTRA-Token':getAppToken()},cache:'no-store'});
+   const sj=await sr.json();
+   if(sr.ok&&sj.ok)safety=sj.orders_enabled?'Gerçek emir kilitleri açık.':'Gerçek emir kilitleri kapalı.';
+  }catch(_e){}
+  $('cloudTradeStatus').textContent='Ön kontrol başarılı. Taslak ID: '+j.intent.id+' · '+symbol+' '+side+' · '+margin+' USDT / '+leverage+'x. '+safety+' Bu işlemde gerçek emir gönderilmedi.';
+  $('cloudTradeEngine').textContent='Altyapı mevcut · '+(safety.includes('kapalı')?'emir kilitli':'kilit durumu kontrol edildi');
  }catch(e){$('cloudTradeStatus').textContent='Bulut ön kontrolü başarısız: '+e.message;alert(e.message)}
 }
 function getAppToken(){return localStorage.getItem('xtraAppToken')||''}
