@@ -267,6 +267,22 @@ function updateSignalTracker(exchanges){
  try{localStorage.setItem('xtraSignalTracker',JSON.stringify(trackedSignals));}catch(e){}
  renderSignalTracker();
 }
+async function loadDurableSignalTracker(){
+ try{
+  const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/signals/tracker',{cache:'no-store'});
+  const j=await r.json(); if(!r.ok||!j.ok)throw Error(j.error||'Takip verisi alınamadı');
+  trackedSignals={};
+  for(const x of (j.items||[])){
+   const key=x.exchange+':'+x.symbol+':'+x.side+':'+x.id;
+   trackedSignals[key]={key,exchange:x.exchange,symbol:x.symbol,side:x.side,score:x.score,
+    entry:Number(x.entry),price:Number(x.last_price),stop:Number(x.stop),target1:Number(x.target1),
+    target2:Number(x.target2),status:x.status,firstSeen:Date.parse(x.first_seen),lastSeen:Date.parse(x.last_seen)};
+  }
+  renderSignalTracker();
+ }catch(e){
+  const summary=$('trackerSummary');if(summary)summary.textContent='Kalıcı takip verisi alınamadı: '+e.message;
+ }
+}
 function renderSignalTracker(){
  const box=$('signalTracker'),summary=$('trackerSummary');if(!box||!summary)return;
  const all=Object.values(trackedSignals).sort((a,b)=>b.lastSeen-a.lastSeen);
@@ -283,7 +299,7 @@ async function loadCloudScanner(){
   const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/signals',{cache:'no-store'});
   if(!r.ok)throw Error('HTTP '+r.status);
   const j=await r.json(),mx=j.exchanges?.mexc||{},bn=j.exchanges?.binance||{};
-  updateSignalTracker(j.exchanges||{});
+  await loadDurableSignalTracker();
   const total=(mx.scanned||0)+(bn.scanned||0),contracts=(mx.contracts_total||mx.scanned||0)+(bn.contracts_total||bn.scanned||0),failed=(mx.failed||0)+(bn.failed||0),signals=(mx.signals||((mx.longs||[]).length+(mx.shorts||[]).length))+(bn.signals||((bn.longs||[]).length+(bn.shorts||[]).length));
   $('cloudState').textContent='● BAĞLI';$('cloudState').style.color='var(--green)';
   $('cloudSummary').textContent='Son tarama: '+(j.last_scan?new Date(j.last_scan).toLocaleTimeString('tr-TR'):'hazırlanıyor')+' · MEXC '+(mx.scanned||0)+' · Binance '+(bn.scanned||0)+' · Başarılı '+total+'/'+contracts+' · Hata '+failed+' · Sinyal '+signals;
