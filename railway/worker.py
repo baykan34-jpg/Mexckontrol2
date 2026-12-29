@@ -1287,6 +1287,33 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(404); self.end_headers()
     def log_message(self,fmt,*args): print("[http] "+(fmt%args),flush=True)
 
+
+def emergency_close_unprotected_position(*, intent, position, reason):
+    """Persist incident, request one exact-position close, and verify exchange state."""
+    incident = trigger_unprotected_position_alert(intent=intent, position=position, reason=reason)
+    try:
+        import live_execution
+        close = live_execution.close_exact_position(
+            position, position_mode=int(position.get("positionMode") or configured_position_mode())
+        )
+        order = mexc_order_by_external_oid(position["symbol"], close["external_oid"])
+        if not isinstance(order, dict) or str(order.get("externalOid") or "") != close["external_oid"]:
+            return {**incident, "automatic_close": False, "close_status": "CLOSE_ORDER_NOT_RECONCILED"}
+        if int(order.get("state", 0)) != 3 or float(order.get("dealVol") or 0) <= 0:
+            return {**incident, "automatic_close": False, "close_status": "CLOSE_ORDER_NOT_FILLED_OR_UNCERTAIN"}
+        remaining = [
+            row for row in mexc_open_position_rows()
+            if str(row.get("positionId") or "") == str(position.get("positionId"))
+            and int(row.get("state", 1)) == 1 and float(row.get("holdVol") or 0) > 0
+        ]
+        if remaining:
+            return {**incident, "automatic_close": False, "close_status": "POSITION_STILL_OPEN"}
+        return {**incident, "automatic_close": True, "close_status": "POSITION_CLOSED_AND_VERIFIED"}
+    except Exception as exc:
+        return {**incident, "automatic_close": False,
+                "close_status": "CLOSE_FAILED_OR_UNCERTAIN", "close_error": str(exc)[:120]}
+
+
 if __name__=="__main__":
     init_trade_db()
     disable_live_orders("LIVE_EXECUTION_NOT_IMPLEMENTED")
