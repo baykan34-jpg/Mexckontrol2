@@ -74,7 +74,7 @@ body{background:#080f1a;padding-bottom:88px;padding-top:env(safe-area-inset-top)
  <a href="https://railway.com/project/b29fbc99-cdc4-4d6c-9f81-f4c092c76956/service/a30973ad-ebf8-4323-a2a5-49fdffd6dd05?environmentId=c0c126d4-6079-4a11-a2fe-635524a1c4ec" target="_blank" rel="noopener" style="color:#6ff0c5">RAILWAY SERVİSİNİ AÇ ↗</a>
 </div>
 <div class="section" id="portfolio"><h2>Portföy</h2><span class="hint">GERÇEK EMİR: KAPALI</span></div>
-<div class="card" style="margin:14px 0;display:grid;gap:8px"><div class="qhead"><b>MANUEL MEXC POZİSYONLARI</b><button onclick="loadMexcPositions()">↻ Yenile</button></div><div class="meta">MEXC hesabında senin manuel açtığın açık pozisyonlar salt okunur olarak gösterilir. Uygulama emir açmaz, kapatmaz veya TP/SL değiştirmez.</div><div id="mexcPositionsStatus" class="meta">Bulut bağlantısı bekleniyor…</div><div id="mexcPositionsList" class="list"><div class="empty">Pozisyon verisi bekleniyor.</div></div><div class="meta" style="color:var(--green)">GERÇEK EMİR: KAPALI · POZİSYON ERİŞİMİ: SADECE OKUMA</div></div>
+<div class="card" style="margin:14px 0;display:grid;gap:8px"><div class="qhead"><b>MANUEL MEXC POZİSYONLARI</b><button onclick="loadMexcPositions()">↻ Yenile</button></div><div class="meta">Manuel açtığın pozisyonlar yalnızca görüntülenir. Uygulama işlemlerine müdahale etmez ve işlem uyarısı göndermez.</div><div id="mexcPositionsStatus" class="meta">Bulut bağlantısı bekleniyor…</div><div id="mexcPositionsList" class="list"><div class="empty">Pozisyon verisi bekleniyor.</div></div><div class="meta" style="color:var(--green)">GERÇEK EMİR: KAPALI · POZİSYON ERİŞİMİ: SADECE OKUMA</div></div>
 <div class="sim"><div><div class="hint">Sanal bakiye</div><b id="balance" style="font-size:21px">1,000.00 USDT</b></div><button onclick="resetPaper()">Sıfırla</button></div>
 <div class="section"><h2>Açık simülasyonlar</h2><span class="hint" id="openCount">0 pozisyon</span></div><div id="positions" class="list"><div class="empty">Henüz sanal işlem yok.</div></div><div class="section"><h2>İşlem geçmişi</h2><span class="hint" id="historyCount">0 kapanan işlem</span></div><div id="paperHistory" class="list"><div class="empty">Henüz kapanan sanal işlem yok.</div></div>
 <div class="section" id="settings"><h2>Ayarlar</h2><span class="hint">Uygulama ve güvenlik</span></div><div class="card" style="display:grid;gap:10px"><div><b>Bildirimler</b><div class="meta" id="settingsNotificationStatus">İzin durumu kontrol ediliyor…</div></div><button onclick="enableEmergencyNotifications()">Bildirim iznini aç</button><div style="height:1px;background:var(--line)"></div><div><b>Bulut bağlantısı</b><div class="meta" id="settingsTokenStatus">Erişim anahtarı kontrol ediliyor…</div></div><button onclick="goSection('cloudPanel')">Bulut erişim anahtarına git</button><div style="height:1px;background:var(--line)"></div><div><b>İşlem güvenliği</b><div class="meta">Gerçek emir gönderimi kapalıdır. Bot yalnızca tarama, sinyal, analiz ve pozisyon takibi yapar; gerçek işlemler MEXC uygulamasında manuel yönetilir.</div><b style="color:var(--green)">GERÇEK EMİR: KAPALI</b></div></div>
@@ -195,22 +195,18 @@ async function loadEmergencyIncidents(){ /* TP/SL uyarıları açık pozisyon ok
 function safeText(v){return String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 async function loadMexcPositions(){
  const box=$('mexcPositionsList'),status=$('mexcPositionsStatus');
- if(!getAppToken()){status.textContent='Önce bulut erişim anahtarını kaydet.';box.innerHTML='<div class="empty">Bağlantı anahtarı gerekli.</div>';return;}
- status.textContent='MEXC açık pozisyonları salt okunur olarak alınıyor…';
+ if(!getAppToken()){status.textContent='Bulut bağlantısı bekleniyor.';box.innerHTML='<div class="empty">Pozisyonları görüntülemek için bağlantı anahtarı gerekli.</div>';return;}
+ status.textContent='Pozisyon bilgileri görüntüleniyor…';
  try{
   const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/mexc/positions',{headers:{'X-XTRA-Token':getAppToken()},cache:'no-store'});
   const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||('HTTP '+r.status));
   const positions=Array.isArray(j.positions)?j.positions:[];
-  status.textContent=positions.length+' açık pozisyon · Son kontrol '+new Date().toLocaleTimeString('tr-TR');
+  status.textContent=positions.length+' açık pozisyon · Son görüntüleme '+new Date().toLocaleTimeString('tr-TR');
   box.innerHTML=positions.length?positions.map(p=>{
-   const side=String(p.side||'').toUpperCase(),warn=!p.tpsl_verified;
-   if(warn){
-    const key=String(p.position_id||p.symbol)+':'+String(p.tpsl_status||'UNVERIFIED');
-    if(!seenEmergencyIds.has(key)){seenEmergencyIds.add(key);try{localStorage.setItem('xtraSeenEmergencyIds',JSON.stringify([...seenEmergencyIds].slice(-200)));}catch(e){}notifyEmergencyIncident({id:Date.now(),symbol:p.symbol,position_id:p.position_id});}
-   }
-   return '<div class="rowitem"><div style="min-width:0"><div class="coin">'+safeText(p.symbol).replace('_','/')+' · '+safeText(side)+'</div><div class="meta">Giriş '+fmt(Number(p.entry_price||0))+' · Miktar '+safeText(p.quantity)+' · '+safeText(p.leverage)+'x</div><div class="meta">Teminat '+fmt(Number(p.margin||0))+' · Gerçekleşmemiş K/Z '+fmt(Number(p.unrealized_pnl||0))+'</div><div class="meta">Likidasyon '+fmt(Number(p.liquidation_price||0))+' · SL '+fmt(Number(p.stop_loss||0))+' · TP '+fmt(Number(p.take_profit||0))+'</div><div class="meta">'+safeText(p.tpsl_status||'TP/SL durumu alınamadı')+'</div></div><div class="right"><span class="signal '+(side==='LONG'?'long':'short')+'" style="color:'+(warn?'var(--red)':'var(--green)')+'">'+(warn?'KORUMA KONTROL':'KORUMA OK')+'</span></div></div>';
+   const side=String(p.side||'').toUpperCase();
+   return '<div class="rowitem"><div style="min-width:0"><div class="coin">'+safeText(p.symbol).replace('_','/')+' · '+safeText(side)+'</div><div class="meta">Giriş '+fmt(Number(p.entry_price||0))+' · Miktar '+safeText(p.quantity)+' · '+safeText(p.leverage)+'x</div><div class="meta">Teminat '+fmt(Number(p.margin||0))+' · Gerçekleşmemiş K/Z '+fmt(Number(p.unrealized_pnl||0))+'</div></div></div>';
   }).join(''):'<div class="empty">MEXC hesabında açık pozisyon bulunmuyor.</div>';
- }catch(e){status.textContent='MEXC pozisyonları alınamadı: '+e.message;box.innerHTML='<div class="empty">Hesap bağlantısını ve API salt-okuma izinlerini kontrol et.</div>';}
+ }catch(e){status.textContent='Pozisyon bilgisi alınamadı: '+e.message;box.innerHTML='<div class="empty">Salt okunur bağlantı yanıt vermedi.</div>';}
 }
 async function loadMexcAccountStatus(){await loadMexcPositions();}
 async function setCloudScanning(enabled){
