@@ -61,7 +61,7 @@ def _candles_mexc(symbol, start, end):
     while cursor<end:
         chunk_end=min(end,cursor+1000*INTERVAL_SECONDS)
         query=urllib.parse.urlencode({"interval":"Min15","start":cursor,"end":chunk_end})
-        payload=_get("https://api.mexc.com/api/v1/contract/kline/"+urllib.parse.quote(symbol,safe="_")+"?"+query)
+        payload=_get("https://contract.mexc.com/api/v1/contract/kline/"+urllib.parse.quote(symbol,safe="_")+"?"+query)
         data=payload.get("data") or {}
         times=data.get("time") or []
         fields=[data.get(k) or [] for k in ("open","high","low","close")]
