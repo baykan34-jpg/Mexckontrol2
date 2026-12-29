@@ -137,12 +137,12 @@ class ExecutionFlowTests(unittest.TestCase):
             verify_tpsl=self.verify, mark_filled=self.filled,
             mark_protected=self.protected, on_unprotected=emergency,
         )
-        self.assertEqual(result["status"], "PARTIAL_ORDER_REMAINDER_STILL_OPEN")
+        self.assertEqual(result["status"], "PARTIAL_ORDER_CANCEL_HANDLER_MISSING")
         self.assertEqual(result["volume"], 0.004)
         self.assertFalse(result["retry_allowed"])
         emergency.assert_called_once()
         self.assertEqual(emergency.call_args.kwargs["reason"],
-                         "PARTIAL_ORDER_REMAINDER_STILL_OPEN")
+                         "PARTIAL_ORDER_CANCEL_HANDLER_MISSING")
         self.place.assert_not_called()
         self.protected.assert_not_called()
 
