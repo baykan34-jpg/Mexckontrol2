@@ -88,7 +88,7 @@ class FakeMexcHttpIntegrationTests(unittest.TestCase):
         self.assertEqual(result["intent"]["status"], "PREFLIGHTED")
         self.assertFalse(result["orders_enabled"])
         self.assertFalse(result["order_sent"])
-        self.assertEqual(result["message"].find("MEXC"), 0)
+        self.assertIn("Manuel işlem modu", result["message"])
         self.post_mock.assert_not_called()
         self.assertFalse(worker.get_live_order_switch())
 
