@@ -1049,7 +1049,7 @@ def execute_preflighted_trade_intent(intent_id):
             mark_filled=mark_filled,
             mark_protected=mark_protected,
             cancel_entry=lambda symbol,oid:live_execution.cancel_order_by_external_oid(symbol,oid),
-            on_unprotected=lambda **kw:trigger_unprotected_position_alert(**kw),
+            on_unprotected=lambda **kw:emergency_close_unprotected_position(**kw),
             mark_failed=mark_failed,
         )
         # An order id can exist for a cancelled/no-fill order, while a timeout
