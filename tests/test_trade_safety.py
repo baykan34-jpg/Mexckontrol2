@@ -303,3 +303,51 @@ class TradeSafetyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def _bot_position(self, pid, symbol="BTC_USDT"):
+        row, _ = worker.create_trade_intent(symbol, "LONG", "daily-loss-key-"+str(pid))
+        worker.transition_trade_intent(row["id"], "PREFLIGHTED")
+        worker.transition_trade_intent(row["id"], "SUBMITTING")
+        worker.transition_trade_intent(row["id"], "FILLED", order_id="order-"+str(pid),
+                                       position_id=str(pid), entry_price=100)
+        return row
+
+    def test_daily_pnl_counts_bot_positions_and_excludes_manual_positions(self):
+        self._bot_position("101")
+        history={"resultList":[{"positionId":"101","realised":-12.0},
+                               {"positionId":"999","realised":-500.0}],
+                 "totalPage":1,"currentPage":1}
+        opened=[{"positionId":"101","state":1,"holdVol":1,"unrealisedPnl":-18.0},
+                {"positionId":"999","state":1,"holdVol":1,"unrealisedPnl":-900.0}]
+        with mock.patch.object(worker,"mexc_private_get",side_effect=[history,opened]):
+            result=worker.bot_daily_loss_status()
+        self.assertEqual(result["realized_pnl_usdt"],-12.0)
+        self.assertEqual(result["unrealized_pnl_usdt"],-18.0)
+        self.assertEqual(result["total_pnl_usdt"],-30.0)
+        self.assertTrue(result["halt_new_entries"])
+
+    def test_daily_pnl_fetches_all_history_pages(self):
+        self._bot_position("102")
+        pages=[
+            {"resultList":[{"positionId":"102","realised":-4.0}],"totalPage":2,"currentPage":1},
+            {"resultList":[{"positionId":"102","realised":-3.0}],"totalPage":2,"currentPage":2},
+        ]
+        with mock.patch.object(worker,"mexc_private_get",side_effect=[*pages,[]]) as api:
+            result=worker.bot_daily_loss_status()
+        self.assertEqual(result["realized_pnl_usdt"],-7.0)
+        self.assertEqual(api.call_count,3)
+
+    def test_daily_pnl_reconciliation_failure_halts_new_entries(self):
+        self._bot_position("103")
+        with mock.patch.object(worker,"mexc_private_get",side_effect=RuntimeError("offline")):
+            result=worker.bot_daily_loss_status()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["halt_new_entries"])
+        self.assertEqual(result["error"],"DAILY_PNL_RECONCILIATION_FAILED")
+
+    def test_daily_pnl_no_bot_positions_does_not_query_exchange(self):
+        with mock.patch.object(worker,"mexc_private_get") as api:
+            result=worker.bot_daily_loss_status()
+        api.assert_not_called()
+        self.assertEqual(result["total_pnl_usdt"],0.0)
