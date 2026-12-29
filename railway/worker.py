@@ -237,7 +237,7 @@ def monitor_mexc_positions_cloud():
         return {"checked":0,"alerts":0,"status":"MEXC_API_KEYS_MISSING"}
     try:
         positions=bot_owned_open_positions(mexc_private_get("/api/v1/private/position/open_positions") or [])
-        stops=mexc_private_get("/api/v1/private/stoporder/list/orders",{"is_finished":0,"page_num":1,"page_size":100}) or []
+        stops=mexc_private_get("/api/v1/private/stoporder/open_orders") or []
     except Exception as exc:
         print("[position-monitor] read failed: "+str(exc)[:120],flush=True)
         return {"checked":0,"alerts":0,"status":"READ_FAILED"}
@@ -744,7 +744,7 @@ def verify_position_tpsl(position, stop_loss, take_profit):
     """Read-only verification of active TP and SL for the exact position."""
     pid=str(position.get("positionId") or ""); symbol=str(position.get("symbol") or "")
     want_type=int(position.get("positionType") or 0)
-    rows=mexc_private_get("/api/v1/private/stoporder/list/orders",{"symbol":symbol,"is_finished":0,"page_num":1,"page_size":100}) or []
+    rows=mexc_private_get("/api/v1/private/stoporder/open_orders",{"symbol":symbol}) or []
     assessment=assess_position_tpsl(position,rows)
     if assessment.get("verified") and abs(float(assessment.get("stop_loss") or 0)-float(stop_loss))<1e-10 and abs(float(assessment.get("take_profit") or 0)-float(take_profit))<1e-10:
         return assessment
@@ -806,7 +806,7 @@ def trade_preflight(body):
         position_mode=configured_position_mode()
         assets=mexc_private_get("/api/v1/private/account/assets")
         positions=mexc_private_get("/api/v1/private/position/open_positions")
-        stops=mexc_private_get("/api/v1/private/stoporder/list/orders",{"is_finished":0,"page_num":1,"page_size":100})
+        stops=mexc_private_get("/api/v1/private/stoporder/open_orders")
         positions=bot_owned_open_positions(positions)
         position_gate=validate_new_position_candidate(symbol,positions)
         if not position_gate.get("ok"): return position_gate
@@ -833,7 +833,7 @@ def mexc_connection_probe():
     try:
         assets=mexc_private_get("/api/v1/private/account/assets")
         positions=mexc_private_get("/api/v1/private/position/open_positions")
-        stops=mexc_private_get("/api/v1/private/stoporder/list/orders",{"is_finished":0,"page_num":1,"page_size":100})
+        stops=mexc_private_get("/api/v1/private/stoporder/open_orders")
         return {
             "configured":True,"authenticated":True,
             "account_read":True,"positions_read":True,"tpsl_read":True,
@@ -902,7 +902,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
             try:
                 positions=mexc_private_get("/api/v1/private/position/open_positions") or []
-                stops=mexc_private_get("/api/v1/private/stoporder/list/orders",{"is_finished":0,"page_num":1,"page_size":100}) or []
+                stops=mexc_private_get("/api/v1/private/stoporder/open_orders") or []
                 safe=[]
                 for p in positions:
                     if int(p.get("state",1))!=1 or float(p.get("holdVol") or 0)<=0: continue
