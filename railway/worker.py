@@ -345,7 +345,7 @@ def mexc_contract_sizing(symbol, margin_usdt=25, leverage=10):
     min_vol=Decimal(str(item.get("minVol") or "0"))
     max_vol=Decimal(str(item.get("maxVol") or "0"))
     if min(contract_size,vol_unit,min_vol,max_vol)<=0: raise RuntimeError("INVALID_CONTRACT_PRECISION")
-    tick=get_json("https://contract.mexc.com/api/v1/contract/ticker?"+urlencode({"symbol":symbol}))
+    tick=get_json("https://api.mexc.com/api/v1/contract/ticker?"+urlencode({"symbol":symbol}))
     td=tick.get("data")
     if isinstance(td,list): td=next((x for x in td if x.get("symbol")==symbol),None)
     if not isinstance(td,dict): raise RuntimeError("MEXC_TICKER_UNAVAILABLE")
