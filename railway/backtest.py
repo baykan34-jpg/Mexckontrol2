@@ -150,6 +150,13 @@ def run_backtest(exchange, symbol, days=30, fee_rate=0.0005, slippage_rate=0.000
     closed=[x for x in trades if x["outcome"]!="OPEN_AT_END"]
     wins=sum(1 for x in closed if x["net_return_pct"]>0)
     losses=sum(1 for x in closed if x["net_return_pct"]<=0)
+    gross_total=sum(x["gross_return_pct"] for x in closed)
+    avg_win=sum(x["net_return_pct"] for x in closed if x["net_return_pct"]>0)/wins if wins else None
+    avg_loss=sum(x["net_return_pct"] for x in closed if x["net_return_pct"]<=0)/losses if losses else None
+    gross_profit=sum(x["net_return_pct"] for x in closed if x["net_return_pct"]>0)
+    gross_loss=abs(sum(x["net_return_pct"] for x in closed if x["net_return_pct"]<=0))
+    profit_factor=round(gross_profit/gross_loss,3) if gross_loss else None
+    expectancy=sum(x["net_return_pct"] for x in closed)/len(closed) if closed else None
     equity=peak=1.0; max_dd=0.0
     for trade in closed:
         equity *= max(0.0,1.0+trade["net_return_pct"]/100.0)
@@ -167,6 +174,12 @@ def run_backtest(exchange, symbol, days=30, fee_rate=0.0005, slippage_rate=0.000
             "candles":len(candles),"signals":len(trades),"closed_trades":len(closed),
             "wins":wins,"losses":losses,"win_rate_pct":round(100*wins/len(closed),2) if closed else None,
             "net_return_pct":round(total,3),"max_drawdown_pct":round(max_dd,3),
+            "gross_sum_pct":round(gross_total,3),
+            "expectancy_per_trade_pct":round(expectancy,4) if expectancy is not None else None,
+            "average_win_pct":round(avg_win,4) if avg_win is not None else None,
+            "average_loss_pct":round(avg_loss,4) if avg_loss is not None else None,
+            "profit_factor":profit_factor,
+            "estimated_round_trip_cost_pct":round((2*fee_rate+2*slippage_rate)*100,4),
             "long":side_summary(long),"short":side_summary(short),
             "outcomes":{name:sum(1 for x in trades if x["outcome"]==name) for name in ("STOP","TARGET1_ONLY","TARGET2","OPEN_AT_END")},
             "assumptions":{"stop_pct":STOP_PCT*100,"target1_pct":TARGET1_PCT*100,"target2_pct":TARGET2_PCT*100,
