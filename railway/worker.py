@@ -804,6 +804,25 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 msg=str(e); self.send_json({"ok":False,"error":msg if msg.startswith("MEXC_") else "MEXC_POSITION_READ_FAILED","orders_enabled":False})
             return
+        if self.path=="/api/system/db-status":
+            if not app_authorized(self.headers):
+                self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
+            try:
+                with DB_LOCK, db_connect() as con:
+                    row=con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='trade_intents'").fetchone()
+                    schema=(row["sql"] or "") if row else ""
+                    count=con.execute("SELECT COUNT(*) AS n FROM trade_intents").fetchone()["n"] if row else 0
+                    legacy=con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='trade_intents_legacy'").fetchone()
+                    control=con.execute("SELECT value FROM system_controls WHERE key='live_orders_enabled'").fetchone()
+                normalized="".join(schema.split()).lower()
+                migrated=("check(margin_usdt>0andmargin_usdt<=50)" in normalized)
+                self.send_json({"ok":bool(row),"table_exists":bool(row),"margin_schema_max_50":migrated,
+                    "trade_intent_rows":int(count),"legacy_table_present":bool(legacy),
+                    "live_orders_enabled":(control["value"] if control else None),"orders_enabled":False})
+            except Exception as e:
+                self.send_json({"ok":False,"error":"DB_STATUS_READ_FAILED","orders_enabled":False})
+            return
         if self.path=="/api/emergency/incidents":
             if not app_authorized(self.headers):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
