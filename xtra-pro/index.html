@@ -42,7 +42,7 @@ body{background:#080f1a;padding-bottom:88px;padding-top:env(safe-area-inset-top)
  </div>
  <div class="grid2">
   <label class="hint">Giriş fiyatı (USDT)<input id="tradeEntry" type="number" step="any" inputmode="decimal" placeholder="İstediğin fiyat" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"></label>
-  <label class="hint">Teminat (USDT)<input id="tradeMargin" type="number" step="any" inputmode="decimal" value="25" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"></label>
+  <label class="hint">Teminat (USDT)<input id="tradeMargin" type="number" step="any" inputmode="decimal" value="50" max="50" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"></label>
  </div>
  <div class="grid2">
   <label class="hint">Stop-loss (isteğe bağlı)<input id="tradeStop" type="number" step="any" inputmode="decimal" placeholder="Fiyat" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"></label>
@@ -143,15 +143,15 @@ async function submitCloudPreflight(){
  const symbol=$('tradeSymbol').value.trim().toUpperCase(),side=$('tradeSide').value;
  const stop=Number($('tradeStop').value),target=Number($('tradeTarget').value);
  if($('tradeExchange').value!=='mexc'){alert('Bulut ön kontrolü şu anda yalnızca MEXC Futures içindir.');return}
- if(Number($('tradeMargin').value)!==25||Number($('tradeLeverage').value)!==10){alert('İlk doğrulama sınırı: 25 USDT teminat ve 10x kaldıraç.');return}
+ const margin=Number($('tradeMargin').value),leverage=Number($('tradeLeverage').value); if(!(margin>0&&margin<=50)||leverage!==10){alert('İşlem başına en fazla 50 USDT teminat ve 10x kaldıraç kullanılabilir.');return}
  if(!symbol||!Number.isFinite(stop)||stop<=0||!Number.isFinite(target)||target<=0){alert('Coin, stop-loss ve take-profit zorunludur.');return}
  if(!getAppToken()){alert('Önce bulut erişim anahtarını kaydet.');return}
  try{
   $('cloudTradeStatus').textContent='MEXC hesap, sözleşme ve risk ön kontrolü yapılıyor…';
-  let r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/trade/intent',{method:'POST',headers:{'Content-Type':'application/json','X-XTRA-Token':getAppToken()},body:JSON.stringify({symbol,side,margin:25,leverage:10,stop_loss:stop,take_profit:target,idempotency_key:'xtra-'+crypto.randomUUID()})});
+  let r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/trade/intent',{method:'POST',headers:{'Content-Type':'application/json','X-XTRA-Token':getAppToken()},body:JSON.stringify({symbol,side,margin,leverage,stop_loss:stop,take_profit:target,idempotency_key:'xtra-'+crypto.randomUUID()})});
   let j=await r.json();
   if(!r.ok||!j.ok)throw Error(j.error||'Ön kontrol başarısız');
-  $('cloudTradeStatus').textContent='Ön kontrol başarılı. Taslak ID: '+j.intent.id+' · '+symbol+' '+side+' · 25 USDT / 10x. GERÇEK EMİR GÖNDERİLMEDİ; güvenlik kilidi kapalı.';
+  $('cloudTradeStatus').textContent='Ön kontrol başarılı. Taslak ID: '+j.intent.id+' · '+symbol+' '+side+' · '+margin+' USDT / '+leverage+'x. GERÇEK EMİR GÖNDERİLMEDİ; güvenlik kilidi kapalı.';
   $('cloudTradeEngine').textContent='Taslak hazır · emir kapalı';
  }catch(e){$('cloudTradeStatus').textContent='Bulut ön kontrolü başarısız: '+e.message;alert(e.message)}
 }
