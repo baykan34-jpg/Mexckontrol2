@@ -52,7 +52,7 @@ jobs:
           vm = re.search(r"\bWebView\s+(\w+)", src)
           if not vm: raise SystemExit("Could not locate WebView variable declaration")
           view = vm.group(1)
-          assign = re.search(r"\b" + re.escape(view) + r"\s*=\s*new\s+WebView\s*\(", src)
+          assign = re.search(r"\b" + re.escape(view) + r"\s*=\s*new\s+WebView\s*\([^;]*;", src)
           if assign: insert_at = assign.end()
           else:
               load = re.search(r"\b" + re.escape(view) + r"\.loadUrl\s*\(", src)
