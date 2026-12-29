@@ -401,6 +401,56 @@ class TradeSafetyTests(unittest.TestCase):
         rows=[{"positionId":"manual-77","symbol":"BTC_USDT","state":1,"holdVol":1}]
         self.assertEqual(worker.bot_owned_open_positions(rows), [])
 
+    def test_reconcile_pending_order_never_retries_and_keeps_submitting(self):
+        row,_=worker.create_trade_intent("BTC_USDT","LONG","recovery-pending-001")
+        worker.transition_trade_intent(row["id"],"PREFLIGHTED")
+        worker.claim_trade_intent_for_submission(row["id"])
+        pending={"externalOid":row["external_oid"],"state":1,"symbol":"BTC_USDT"}
+        with mock.patch.object(worker,"mexc_order_by_external_oid",return_value=pending) as lookup, \\
+             mock.patch.object(worker,"mexc_private_post") as post:
+            result=worker.reconcile_trade_intent(row["id"])
+        self.assertEqual(result["status"],"SUBMITTING")
+        self.assertFalse(result["retry_order"])
+        lookup.assert_called_once_with("BTC_USDT",row["external_oid"])
+        post.assert_not_called()
+
+    def test_reconcile_fill_requires_exact_position_and_protection(self):
+        row,_=worker.create_trade_intent("ETH_USDT","LONG","recovery-filled-001",
+                                         stop_loss=90,take_profit=110)
+        worker.transition_trade_intent(row["id"],"PREFLIGHTED")
+        worker.claim_trade_intent_for_submission(row["id"])
+        order={"externalOid":row["external_oid"],"state":3,"dealVol":2,
+               "dealAvgPrice":100,"orderId":"ord-1","positionId":"pos-1"}
+        position={"positionId":"pos-1","symbol":"ETH_USDT","positionType":1,
+                  "state":1,"holdVol":2,"holdAvgPrice":100}
+        with mock.patch.object(worker,"mexc_order_by_external_oid",return_value=order), \\
+             mock.patch.object(worker,"find_position_for_fill",return_value=position), \\
+             mock.patch.object(worker,"verify_position_tpsl",return_value={"verified":True}):
+            result=worker.reconcile_trade_intent(row["id"])
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["status"],"PROTECTED")
+        self.assertEqual(result["position_id"],"pos-1")
+
+    def test_reconcile_unprotected_fill_persists_incident_and_halts_entries(self):
+        row,_=worker.create_trade_intent("SOL_USDT","SHORT","recovery-unprotected-001",
+                                         stop_loss=110,take_profit=90)
+        worker.transition_trade_intent(row["id"],"PREFLIGHTED")
+        worker.claim_trade_intent_for_submission(row["id"])
+        order={"externalOid":row["external_oid"],"state":3,"dealVol":1,
+               "dealAvgPrice":100,"orderId":"ord-2","positionId":"pos-2"}
+        position={"positionId":"pos-2","symbol":"SOL_USDT","positionType":2,
+                  "state":1,"holdVol":1,"holdAvgPrice":100}
+        with mock.patch.object(worker,"mexc_order_by_external_oid",return_value=order), \\
+             mock.patch.object(worker,"find_position_for_fill",return_value=position), \\
+             mock.patch.object(worker,"verify_position_tpsl",return_value={"verified":False,"status":"TP_SL_MISSING"}):
+            result=worker.reconcile_trade_intent(row["id"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"],"FILLED")
+        self.assertTrue(result["incident"]["new_entries_disabled"])
+        self.assertFalse(result["incident"]["automatic_close"])
+        self.assertEqual(worker.list_emergency_incidents()[-1]["position_id"],"pos-2")
+        self.assertFalse(worker.get_live_order_switch())
+
     def test_tpsl_query_uses_documented_unfinished_order_endpoint(self):
         position={"positionId":501,"symbol":"BTC_USDT","positionType":1,"holdVol":1}
         with mock.patch.object(worker,"mexc_private_get",return_value=[]) as api:
