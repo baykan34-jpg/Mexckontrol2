@@ -47,26 +47,16 @@ def select_scan_universe(rows, symbol_key, volume_key, limit=SCAN_LIMIT):
 def signal_from_closes(symbol, closes, price, change, volume):
     if len(closes)<55:return None
     e20=ema(closes,20); e50=ema(closes,50); rv=rsi(closes); mv=macd(closes)
-    prev=closes[-2]
-    score=0; side="NEUTRAL"
-    if e20>e50 and price>e20: score+=35
-    elif e20<e50 and price<e20: score-=35
-    if rv is not None:
-        if 52<=rv<=70: score+=20
-        elif 30<=rv<=48: score-=20
-        elif rv>75: score-=10
-        elif rv<25: score+=10
-    if mv is not None:
-        if mv>0: score+=20
-        elif mv<0: score-=20
-    if price>prev: score+=10
-    elif price<prev: score-=10
-    if change>0: score+=10
-    elif change<0: score-=10
-    if score>=35: side="LONG"
-    elif score<=-35: side="SHORT"
-    return {"symbol":symbol,"side":side,"score":abs(score),"price":price,"change24h":change,"rsi":round(rv,2) if rv is not None else None,"ema20":e20,"ema50":e50,"macd":mv,"volume24h":volume}
-
+    if rv is None or mv is None:return None
+    long_ok=(e20>e50 and price>e20 and mv>0 and 52<=rv<=70)
+    short_ok=(e20<e50 and price<e20 and mv<0 and 30<=rv<=48)
+    if not (long_ok or short_ok):
+        side="NEUTRAL"; score=0
+    else:
+        side="LONG" if long_ok else "SHORT"; score=75
+        if (side=="LONG" and price>closes[-2]) or (side=="SHORT" and price<closes[-2]): score+=10
+        if (side=="LONG" and change>0) or (side=="SHORT" and change<0): score+=5
+    return {"symbol":symbol,"side":side,"score":score,"price":price,"change24h":change,"rsi":round(rv,2),"ema20":e20,"ema50":e50,"macd":mv,"volume24h":volume}
 def set_scan_progress(exchange, done, total, failed):
     with LOCK:
         STATE["scan_progress"]={"exchange":exchange,"done":done,"total":total,"failed":failed}
