@@ -456,13 +456,28 @@ def bot_daily_loss_status():
         known={str(x["position_id"]):dict(x) for x in intents}
     if known:
         try:
-            history=mexc_private_get("/api/v1/private/position/list/history_positions",
-                {"start_time":start_ms,"end_time":end_ms,"page_num":1,"page_size":100}) or []
-            if isinstance(history,dict):
-                history_rows=history.get("resultList",history.get("data",[]))
-            else:
-                history_rows=history
-            if not isinstance(history_rows,list): raise RuntimeError("MEXC_HISTORY_FORMAT_INVALID")
+            history_rows=[]
+            page_num=1
+            total_pages=1
+            while page_num<=total_pages:
+                history=mexc_private_get("/api/v1/private/position/list/history_positions",
+                    {"start_time":start_ms,"end_time":end_ms,"page_num":page_num,"page_size":100}) or {}
+                if not isinstance(history,dict):
+                    raise RuntimeError("MEXC_HISTORY_FORMAT_INVALID")
+                page_rows=history.get("resultList")
+                if not isinstance(page_rows,list):
+                    raise RuntimeError("MEXC_HISTORY_RESULT_LIST_INVALID")
+                try:
+                    total_pages=max(1,int(history.get("totalPage") or 1))
+                    current_page=int(history.get("currentPage") or page_num)
+                except (TypeError,ValueError):
+                    raise RuntimeError("MEXC_HISTORY_PAGINATION_INVALID")
+                if current_page!=page_num or total_pages>100:
+                    raise RuntimeError("MEXC_HISTORY_PAGINATION_UNSAFE")
+                history_rows.extend(page_rows)
+                if not page_rows:
+                    break
+                page_num+=1
             for item in history_rows:
                 if not isinstance(item,dict): continue
                 pid=str(item.get("positionId") or "")
