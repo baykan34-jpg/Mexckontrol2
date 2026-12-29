@@ -711,6 +711,7 @@ def assess_position_tpsl(position, stop_orders):
                 or str(order.get("symbol") or "").upper() != symbol
                 or int(order.get("positionType") or 0) != ptype
                 or int(order.get("state",0)) != 1
+                or int(order.get("volType",0)) != 2
                 or int(order.get("errorCode") or 0) != 0
                 or int(order.get("isFinished",0)) != 0):
                 continue
