@@ -224,7 +224,8 @@ async function setCloudScanning(enabled){
  try{
   const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app'+path,{method:'POST',headers:{'X-XTRA-Token':getAppToken()}});
   const j=await r.json(); if(!r.ok||!j.ok)throw Error(j.error||'Kontrol isteği başarısız');
-  $('scanControlStatus').textContent=j.scanning_enabled?'Tarama açık.':'Tarama durduruldu. Açık pozisyonlar ve TP/SL emirleri etkilenmedi.';
+  $('scanControlStatus').textContent=j.scanning_enabled?'Tarama açık. Sunucu durumu yenileniyor…':'Tarama durduruldu. Açık pozisyonlar ve TP/SL emirleri etkilenmedi.';
+  await loadCloudScanner();
  }catch(e){$('scanControlStatus').textContent='Tarama kontrolü başarısız: '+e.message;}
 }
 
@@ -302,6 +303,10 @@ async function loadCloudScanner(){
   await loadDurableSignalTracker();
   const total=(mx.scanned||0)+(bn.scanned||0),contracts=(mx.contracts_total||mx.scanned||0)+(bn.contracts_total||bn.scanned||0),failed=(mx.failed||0)+(bn.failed||0),signals=(mx.signals||((mx.longs||[]).length+(mx.shorts||[]).length))+(bn.signals||((bn.longs||[]).length+(bn.shorts||[]).length));
   $('cloudState').textContent='● BAĞLI';$('cloudState').style.color='var(--green)';
+  const scanEnabled=j.scanning_enabled!==false, scanRunning=!!j.scanning;
+  $('scanControlStatus').textContent=!scanEnabled?'Tarama durduruldu. Sunucu kontrolü bağlı. Açık pozisyonlar etkilenmez.':(scanRunning?'Tarama açık ve sunucuda çalışıyor.':'Tarama açık. Sunucu bağlı; sonraki tarama bekleniyor.');
+  $('scanPauseBtn').disabled=!scanEnabled;
+  $('scanResumeBtn').disabled=scanEnabled;
   $('cloudSummary').textContent='Son tarama: '+(j.last_scan?new Date(j.last_scan).toLocaleTimeString('tr-TR'):'hazırlanıyor')+' · MEXC '+(mx.scanned||0)+' · Binance '+(bn.scanned||0)+' · Başarılı '+total+'/'+contracts+' · Hata '+failed+' · Sinyal '+signals;
   const progress=j.scan_progress||{};
   const inFlight=(j.scanning&&progress.total>0)?progress.done:0;
