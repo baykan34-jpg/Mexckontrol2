@@ -113,7 +113,7 @@ class TradeSafetyTests(unittest.TestCase):
 
     def test_intent_is_durable_and_idempotent(self):
         first, created = worker.create_trade_intent("BTC_USDT", "LONG", "test-key-00000001")
-        again, created_again = worker.create_trade_intent("BTC_USDT", "LONG", "test-key-00000001", 60000, 62000)
+        again, created_again = worker.create_trade_intent("BTC_USDT", "LONG", "test-key-00000001")
         self.assertTrue(created)
         self.assertFalse(created_again)
         self.assertEqual(first["id"], again["id"])
@@ -145,7 +145,7 @@ class TradeSafetyTests(unittest.TestCase):
 
     def test_preflighted_intent_can_be_claimed_only_once(self):
         intent, _ = worker.create_trade_intent(
-            "BTC_USDT", "LONG", "test-key-claim-0001", 60000, 62000
+            "BTC_USDT", "LONG", "test-key-claim-0001"
         )
         worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
         first = worker.claim_trade_intent_for_submission(intent["id"])
@@ -174,7 +174,7 @@ class TradeSafetyTests(unittest.TestCase):
 
     def test_submission_can_fail_without_retrying_same_intent(self):
         intent, _ = worker.create_trade_intent(
-            "SOL_USDT", "LONG", "test-key-fail-0001", 90, 110
+            "SOL_USDT", "LONG", "test-key-fail-0001"
         )
         worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
         worker.claim_trade_intent_for_submission(intent["id"])
@@ -188,7 +188,7 @@ class TradeSafetyTests(unittest.TestCase):
 
     def test_recovery_gate_blocks_new_entries_for_submitting_intent(self):
         intent, _ = worker.create_trade_intent(
-            "BTC_USDT", "LONG", "test-key-recovery-0001", 60000, 62000
+            "BTC_USDT", "LONG", "test-key-recovery-0001"
         )
         worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
         worker.claim_trade_intent_for_submission(intent["id"])
@@ -199,7 +199,7 @@ class TradeSafetyTests(unittest.TestCase):
 
     def test_recovery_gate_blocks_new_entries_for_filled_unprotected_position(self):
         intent, _ = worker.create_trade_intent(
-            "ETH_USDT", "SHORT", "test-key-recovery-0002", 2100, 1900
+            "ETH_USDT", "SHORT", "test-key-recovery-0002"
         )
         worker.transition_trade_intent(intent["id"], "PREFLIGHTED")
         worker.claim_trade_intent_for_submission(intent["id"])
