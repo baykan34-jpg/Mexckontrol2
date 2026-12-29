@@ -158,30 +158,27 @@ async function submitCloudPreflight(){
  }catch(e){$('cloudTradeStatus').textContent='Bulut ön kontrolü başarısız: '+e.message;alert(e.message)}
 }
 function getAppToken(){return localStorage.getItem('xtraAppToken')||''}
-function saveAppToken(){const v=$('appToken').value.trim();if(v.length<32){alert('Geçerli bulut erişim anahtarını gir.');return}localStorage.setItem('xtraAppToken',v);$('appTokenState').textContent='Anahtar bu cihazda kaydedildi.';refreshSettingsStatus();loadMexcAccountStatus()}
+function saveAppToken(){const v=$('appToken').value.trim();if(v.length<32){alert('Geçerli bulut erişim anahtarını gir.');return}localStorage.setItem('xtraAppToken',v);try{if(window.XtraNotifications)XtraNotifications.setCloudToken(v);}catch(e){}$('appTokenState').textContent='Anahtar bu cihazda kaydedildi.';refreshSettingsStatus();loadMexcAccountStatus()}
 $('appToken').value=getAppToken();
 let seenEmergencyIds=new Set();
 try{JSON.parse(localStorage.getItem('xtraSeenEmergencyIds')||'[]').forEach(x=>seenEmergencyIds.add(String(x)));}catch(e){}
-function refreshSettingsStatus(){const p=("Notification" in window)?Notification.permission:"unsupported";$('settingsNotificationStatus').textContent=p==="granted"?"Bildirim izni açık.":p==="denied"?"Bildirim izni cihaz tarafından engellenmiş; Android uygulama bildirim ayarlarından açılmalı.":p==="unsupported"?"Bu WebView bildirim API'sini desteklemiyor.":"Bildirim izni henüz verilmedi.";$('settingsTokenStatus').textContent=getAppToken()?"Bulut erişim anahtarı bu cihazda kayıtlı.":"Bulut erişim anahtarı kayıtlı değil.";}
+function refreshSettingsStatus(){let p="Android bildirim köprüsü bulunamadı.";try{p=window.XtraNotifications?(XtraNotifications.hasPermission()?"Android bildirim izni açık.":"Android bildirim izni kapalı veya bekliyor."):"Android bildirim köprüsü bulunamadı.";}catch(e){}$('settingsNotificationStatus').textContent=p;$('settingsTokenStatus').textContent=getAppToken()?"Bulut erişim anahtarı bu cihazda kayıtlı.":"Bulut erişim anahtarı kayıtlı değil.";}
 async function enableEmergencyNotifications(){
- if(!('Notification' in window)){alert('Bu uygulama ortamı sistem bildirimlerini desteklemiyor.');return;}
  try{
-  const permission=await Notification.requestPermission();
-  $('emergencySummary').textContent=permission==='granted'?'Acil durum bildirim izni açık.':'Bildirim izni verilmedi.';
-  if(permission==='granted')loadEmergencyIncidents();
-  refreshSettingsStatus();
- }catch(e){$('emergencySummary').textContent='Bildirim izni alınamadı.';}
+  if(window.XtraNotifications){
+   XtraNotifications.requestPermission();
+   setTimeout(()=>{const ok=XtraNotifications.hasPermission();$('emergencySummary').textContent=ok?'Android acil durum bildirim izni açık.':'Android bildirim izni bekleniyor veya kapalı.';refreshSettingsStatus();if(ok)loadEmergencyIncidents();},700);
+   return;
+  }
+  $('emergencySummary').textContent='Bu uygulama sürümünde Android bildirim bağlantısı bulunamadı.';
+ }catch(e){$('emergencySummary').textContent='Android bildirim izni alınamadı: '+e.message;}
  refreshSettingsStatus();
 }
 function notifyEmergencyIncident(item){
  const title='XTRA TRADE PRO · ACİL DURUM';
  const body=item.symbol+' pozisyon '+item.position_id+' için TP/SL koruması doğrulanamadı.';
- if('Notification' in window && Notification.permission==='granted'){
-  try{new Notification(title,{body,tag:'xtra-emergency-'+item.id,requireInteraction:true});}catch(e){}
- }
- if(document.visibilityState==='visible'){
-  try{if(navigator.vibrate)navigator.vibrate([300,120,300,120,500]);}catch(e){}
- }
+ try{if(window.XtraNotifications)XtraNotifications.notifyNow(title,body,Number(item.id)||Date.now());}catch(e){}
+ if(document.visibilityState==='visible'){try{if(navigator.vibrate)navigator.vibrate([300,120,300,120,500]);}catch(e){}}
 }
 async function loadEmergencyIncidents(){
  const box=$('emergencyIncidents'),summary=$('emergencySummary');
