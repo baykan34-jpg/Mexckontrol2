@@ -48,8 +48,8 @@ def signal_from_closes(symbol, closes, price, change, volume):
     if len(closes)<55:return None
     e20=ema(closes,20); e50=ema(closes,50); rv=rsi(closes); mv=macd(closes)
     if rv is None or mv is None:return None
-    long_ok=(e20>e50 and price>e20 and mv>0 and 52<=rv<=70)
-    short_ok=(e20<e50 and price<e20 and mv<0 and 30<=rv<=48)
+    long_ok=(e20>e50 and price>e20 and mv>0 and 55<=rv<=68)
+    short_ok=(e20<e50 and price<e20 and mv<0 and 32<=rv<=45)
     if not (long_ok or short_ok):
         side="NEUTRAL"; score=0
     else:
