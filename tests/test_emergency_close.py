@@ -1,12 +1,15 @@
 import importlib.util
 import os
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
+RAILWAY_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "railway"))
+sys.path.insert(0, RAILWAY_DIR)
 SPEC = importlib.util.spec_from_file_location(
     "xtra_worker",
-    os.path.join(os.path.dirname(__file__), "..", "railway", "worker.py"),
+    os.path.join(RAILWAY_DIR, "worker.py"),
 )
 worker = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(worker)
