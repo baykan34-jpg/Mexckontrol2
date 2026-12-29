@@ -326,7 +326,7 @@ async function runHistoricalBacktest(){
   const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||('HTTP '+r.status));
   $('btStatus').textContent='Tamamlandı: '+j.completed+'/'+j.requested+' parite · Gerçek emir: KAPALI';
   const rows=j.results||[];
-  $('btResults').innerHTML=rows.map(x=>'<div class="rowitem"><div><div class="coin">'+x.symbol+'</div><div class="meta">İşlem: '+(x.trades??x.total_trades??'—')+' · Kazanma: '+(x.win_rate_pct??'—')+'%</div><div class="meta">Net getiri: '+(x.net_return_pct??'—')+'% · Maks. düşüş: '+(x.max_drawdown_pct??'—')+'%</div></div><div class="right"><span class="signal '+(Number(x.net_return_pct)>=0?'long':'short')+'">'+(x.net_return_pct??'—')+'%</span></div></div>').join('')||'<div class="empty">Test sonucu bulunamadı.</div>';
+  $('btResults').innerHTML=rows.map(x=>'<div class="rowitem"><div><div class="coin">'+x.symbol+'</div><div class="meta">İşlem: '+(x.closed_trades??x.trades??x.total_trades??'—')+' · Kazanma: '+(x.win_rate_pct??'—')+'%</div><div class="meta">Net getiri: '+(x.net_return_pct??'—')+'% · Maks. düşüş: '+(x.max_drawdown_pct??'—')+'%</div></div><div class="right"><span class="signal '+(Number(x.net_return_pct)>=0?'long':'short')+'">'+(x.net_return_pct??'—')+'%</span></div></div>').join('')||'<div class="empty">Test sonucu bulunamadı.</div>';
   if(j.failed?.length)$('btResults').insertAdjacentHTML('beforeend','<div class="meta">Veri alınamayanlar: '+j.failed.map(x=>x.symbol+' ('+x.error+')').join(' · ')+'</div>');
  }catch(e){$('btStatus').textContent='Test başarısız: '+e.message;}
  finally{$('btRun').disabled=false;}
