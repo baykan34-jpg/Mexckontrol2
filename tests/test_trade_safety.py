@@ -379,6 +379,20 @@ class TradeSafetyTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["open_positions"],1)
 
+    def test_manual_same_symbol_position_blocks_bot_entry_without_counting_toward_limit(self):
+        manual={"positionId":"manual-88","symbol":"BTC_USDT","state":1,"holdVol":1}
+        other_manual=[{"positionId":f"m-{i}","symbol":f"MANUAL{i}_USDT","state":1,"holdVol":1}
+                      for i in range(8)]
+        owned=[{"positionId":"501","symbol":"ETH_USDT","state":1,"holdVol":1}]
+        blocked=worker.validate_new_position_candidate("BTC_USDT",owned,
+                                                       existing_positions=other_manual+[manual]+owned)
+        self.assertFalse(blocked["ok"])
+        self.assertEqual(blocked["error"],"POSITION_ALREADY_OPEN_FOR_SYMBOL")
+        allowed=worker.validate_new_position_candidate("SOL_USDT",owned,
+                                                        existing_positions=other_manual+owned)
+        self.assertTrue(allowed["ok"])
+        self.assertEqual(allowed["open_positions"],1)
+
     def test_unfilled_intent_cannot_claim_matching_manual_position(self):
         row, _ = worker.create_trade_intent("BTC_USDT", "LONG", "stale-intent-key")
         worker.transition_trade_intent(row["id"], "PREFLIGHTED")
