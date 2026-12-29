@@ -112,6 +112,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Keep app identity and increment version for in-place updates
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("app/build.gradle")
+          if not p.exists():
+              p = Path("app/build.gradle.kts")
+          if not p.exists():
+              raise SystemExit("Android app Gradle file not found")
+          s = p.read_text()
+          m = re.search(r'(?m)^\\s*versionCode\\s*(?:=\\s*)?(\\d+)', s)
+          if not m:
+              raise SystemExit("versionCode declaration not found; refusing to guess app identity")
+          current = int(m.group(1))
+          run_number = int(__import__("os").environ["GITHUB_RUN_NUMBER"])
+          next_code = max(current + 1, 1000 + run_number)
+          s = s[:m.start(1)] + str(next_code) + s[m.end(1):]
+          p.write_text(s)
+          print(f"Android versionCode: {current} -> {next_code}")
+          # Deliberately do not change applicationId/package name or signing identity.
+          PY
       - name: Restore stable Android debug signing key
         env:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
