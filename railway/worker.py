@@ -679,10 +679,14 @@ def find_position_for_fill(symbol, side, order):
     positions=mexc_private_get("/api/v1/private/position/open_positions") or []
     want_type=1 if side=="LONG" else 2
     order_pid=str(order.get("positionId") or "")
+    # Never infer ownership from symbol/side alone: an existing manual position
+    # could otherwise be mistaken for the position created by this order.
+    if not order_pid:
+        return None
     matches=[p for p in positions if str(p.get("symbol","")).upper()==symbol
              and int(p.get("positionType",0))==want_type
              and int(p.get("state",1))==1
-             and (not order_pid or str(p.get("positionId"))==order_pid)]
+             and str(p.get("positionId") or "")==order_pid]
     if len(matches)!=1: return None
     p=matches[0]
     if float(p.get("holdVol") or 0)<=0: return None
