@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only historical signal backtest for XTRA TRADE PRO; reports compounded returns and closed trades."""
+"""Read-only historical signal backtest for XTRA TRADE PRO; reports compounded returns, closed trades and diagnostics."""
 import json, math, time, urllib.parse, urllib.request
 from datetime import datetime, timezone
 
