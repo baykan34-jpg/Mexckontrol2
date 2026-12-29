@@ -44,7 +44,13 @@ def execute_claimed_intent(
         return {"ok": False, "status": "INTENT_NOT_CLAIMED"}
 
     try:
-        sizing = calculate_volume(intent["symbol"], 25, 10)
+        # Respect the persisted per-intent margin; never silently size every
+        # trade at a hard-coded 25 USDT when preflight approved another cap.
+        margin = float(intent.get("margin_usdt", 25))
+        leverage = int(intent.get("leverage", 10))
+        if not (0 < margin <= 50) or leverage != 10:
+            return {"ok": False, "status": "RISK_LIMIT_INVALID", "retry_allowed": False}
+        sizing = calculate_volume(intent["symbol"], margin, leverage)
         volume = sizing.get("volume") if isinstance(sizing, dict) else None
         if volume in (None, "", "0", 0):
             return {"ok": False, "status": "CONTRACT_SIZING_FAILED", "retry_allowed": False}
