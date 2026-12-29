@@ -353,7 +353,7 @@ def mexc_contract_sizing(symbol, margin_usdt=25, leverage=10):
 DATA_DIR=os.environ.get("XTRA_DATA_DIR","/data")
 DB_PATH=os.path.join(DATA_DIR,"xtra_trades.sqlite3")
 DB_LOCK=threading.RLock()
-MAX_MARGIN_USDT=25.0
+MAX_MARGIN_USDT=50.0
 MAX_LEVERAGE=10
 MAX_OPEN_POSITIONS=5
 
@@ -377,13 +377,33 @@ def init_trade_db():
         con.execute("""CREATE TABLE IF NOT EXISTS trade_intents(
             id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE,
             symbol TEXT NOT NULL, side TEXT NOT NULL,
-            margin_usdt REAL NOT NULL CHECK(margin_usdt=25),
+            margin_usdt REAL NOT NULL CHECK(margin_usdt>0 AND margin_usdt<=50),
             leverage INTEGER NOT NULL CHECK(leverage=10),
             status TEXT NOT NULL CHECK(status IN
               ('PREFLIGHTED','AWAITING_CONFIRMATION','SUBMITTING','FILLED','PROTECTED','FAILED','CANCELLED')),
             external_oid TEXT UNIQUE, order_id TEXT, position_id TEXT,
             entry_price REAL, stop_loss REAL, take_profit REAL,
             error_code TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+        # Migrate databases created by the old fixed-25-USDT schema.
+        schema_row=con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='trade_intents'").fetchone()
+        schema_sql=(schema_row["sql"] or "") if schema_row else ""
+        if "CHECK(margin_usdt=25)" in schema_sql.replace(" ",""):
+            con.execute("ALTER TABLE trade_intents RENAME TO trade_intents_legacy")
+            con.execute("""CREATE TABLE trade_intents(
+                id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE,
+                symbol TEXT NOT NULL, side TEXT NOT NULL,
+                margin_usdt REAL NOT NULL CHECK(margin_usdt>0 AND margin_usdt<=50),
+                leverage INTEGER NOT NULL CHECK(leverage=10),
+                status TEXT NOT NULL CHECK(status IN
+                  ('PREFLIGHTED','AWAITING_CONFIRMATION','SUBMITTING','FILLED','PROTECTED','FAILED','CANCELLED')),
+                external_oid TEXT UNIQUE, order_id TEXT, position_id TEXT,
+                entry_price REAL, stop_loss REAL, take_profit REAL,
+                error_code TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+            con.execute("""INSERT INTO trade_intents
+                (id,idempotency_key,symbol,side,margin_usdt,leverage,status,external_oid,order_id,position_id,entry_price,stop_loss,take_profit,error_code,created_at,updated_at)
+                SELECT id,idempotency_key,symbol,side,margin_usdt,leverage,status,external_oid,order_id,position_id,entry_price,stop_loss,take_profit,error_code,created_at,updated_at
+                FROM trade_intents_legacy""")
+            con.execute("DROP TABLE trade_intents_legacy")
         con.execute("""CREATE TABLE IF NOT EXISTS system_controls(
             key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)""")
         con.execute("INSERT OR IGNORE INTO system_controls(key,value,updated_at) VALUES('live_orders_enabled','0',?)",
@@ -393,24 +413,28 @@ def init_trade_db():
             position_id TEXT NOT NULL, volume REAL NOT NULL, reason TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'OPEN', created_at TEXT NOT NULL)""")
 
-def create_trade_intent(symbol,side,idempotency_key,stop_loss=None,take_profit=None):
+def create_trade_intent(symbol,side,idempotency_key,margin_usdt=25,leverage=10,stop_loss=None,take_profit=None):
     symbol=str(symbol).upper(); side=str(side).upper(); idem=str(idempotency_key).strip()
     if not symbol.endswith("_USDT") or not symbol.replace("_","").isalnum() or len(symbol)>40:
         raise ValueError("INVALID_MEXC_CONTRACT")
     if side not in ("LONG","SHORT"): raise ValueError("INVALID_SIDE")
     if len(idem)<12 or len(idem)>100: raise ValueError("IDEMPOTENCY_KEY_REQUIRED")
+    margin_usdt=float(margin_usdt); leverage=int(leverage)
+    if not (0 < margin_usdt <= MAX_MARGIN_USDT) or leverage != MAX_LEVERAGE:
+        raise ValueError("LIMIT_IS_MAX_50_USDT_AND_10X")
     now=datetime.now(timezone.utc).isoformat()
     intent_id=str(uuid.uuid4()); external_oid="XTRA"+uuid.uuid4().hex[:28]
     with DB_LOCK, db_connect() as con:
         existing=con.execute("SELECT * FROM trade_intents WHERE idempotency_key=?",(idem,)).fetchone()
         if existing:
-            if existing["symbol"]!=symbol or existing["side"]!=side:
+            if (existing["symbol"]!=symbol or existing["side"]!=side
+                or float(existing["margin_usdt"])!=margin_usdt or int(existing["leverage"])!=leverage):
                 raise ValueError("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_TRADE")
             return dict(existing),False
         con.execute("""INSERT INTO trade_intents
             (id,idempotency_key,symbol,side,margin_usdt,leverage,status,external_oid,stop_loss,take_profit,created_at,updated_at)
-            VALUES(?,?,?,?,25,10,'AWAITING_CONFIRMATION',?,?,?,?,?)""",
-            (intent_id,idem,symbol,side,external_oid,stop_loss,take_profit,now,now))
+            VALUES(?,?,?,?,?,?,'AWAITING_CONFIRMATION',?,?,?,?,?)""",
+            (intent_id,idem,symbol,side,margin_usdt,leverage,external_oid,stop_loss,take_profit,now,now))
         row=con.execute("SELECT * FROM trade_intents WHERE id=?",(intent_id,)).fetchone()
         return dict(row),True
 
@@ -653,8 +677,8 @@ def trade_preflight(body):
         margin=float(body.get("margin",0)); leverage=float(body.get("leverage",0))
     except (TypeError,ValueError):
         return {"ok":False,"error":"INVALID_MARGIN_OR_LEVERAGE"}
-    if not (0 < margin <= 50) or leverage != 10:
-        return {"ok":False,"error":"LIMIT_IS_MAX_50_USDT_AND_10X","max_margin_usdt":50,"allowed_leverage":10}
+    if not (0 < margin <= MAX_MARGIN_USDT) or leverage != MAX_LEVERAGE:
+        return {"ok":False,"error":"LIMIT_IS_MAX_50_USDT_AND_10X","max_margin_usdt":MAX_MARGIN_USDT,"allowed_leverage":MAX_LEVERAGE}
     if not os.environ.get("MEXC_ACCESS_KEY") or not os.environ.get("MEXC_SECRET_KEY"):
         return {"ok":False,"error":"MEXC_API_KEYS_MISSING"}
     try:
@@ -736,7 +760,8 @@ class Handler(BaseHTTPRequestHandler):
             if not result.get("ok"):
                 self.send_json(result); return
             intent,created=create_trade_intent(result["symbol"],result["side"],
-                str(body.get("idempotency_key","")),float(body.get("stop_loss",0)),float(body.get("take_profit",0)))
+                str(body.get("idempotency_key","")),result["margin_usdt"],result["leverage"],
+                float(body.get("stop_loss",0)),float(body.get("take_profit",0)))
             if intent["status"]=="AWAITING_CONFIRMATION":
                 intent=transition_trade_intent(intent["id"],"PREFLIGHTED")
             self.send_json({"ok":True,"intent":intent,"created":created,
