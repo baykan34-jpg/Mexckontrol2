@@ -1052,7 +1052,15 @@ def execute_preflighted_trade_intent(intent_id):
             on_unprotected=lambda **kw:trigger_unprotected_position_alert(**kw),
             mark_failed=mark_failed,
         )
-        result["order_sent"]=bool(result.get("order_id"))
+        # An order id can exist for a cancelled/no-fill order, while a timeout
+        # can leave an order submitted but not yet reconciled. Report submission
+        # only from the explicit flow outcome, never infer it from order_id alone.
+        result["order_sent"] = result.get("status") in (
+            "PROTECTED", "UNPROTECTED_POSITION", "PARTIAL_ORDER_CANCEL_NOT_VERIFIED",
+            "PARTIAL_ORDER_CANCEL_ERROR", "POSITION_NOT_UNIQUELY_RECONCILED_AFTER_CANCEL",
+            "RECOVERY_CANCEL_HANDLER_MISSING", "RECOVERY_CANCEL_NOT_VERIFIED",
+            "RECOVERY_CANCEL_ERROR",
+        ) or result.get("status") == "SUBMISSION_OUTCOME_UNKNOWN"
         return result
     except Exception as exc:
         disable_live_orders("EXECUTION_ENTRYPOINT_ERROR")
