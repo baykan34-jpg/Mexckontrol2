@@ -49,13 +49,13 @@ jobs:
           pkg = re.search(r"^\s*package\s+([\w.]+)\s*;", src, re.M)
           if not pkg: raise SystemExit("Could not identify Android package")
           package = pkg.group(1)
-          vm = re.search(r"\\bWebView\\s+(\\w+)", src)
+          vm = re.search(r"\bWebView\s+(\w+)", src)
           if not vm: raise SystemExit("Could not locate WebView variable declaration")
           view = vm.group(1)
-          assign = re.search(r"\\b" + re.escape(view) + r"\\s*=\\s*(?:\\([^)]*WebView[^)]*\\)\\s*)?findViewById\\([^;]+;", src)
+          assign = re.search(r"\b" + re.escape(view) + r"\s*=\s*new\s+WebView\s*\(", src)
           if assign: insert_at = assign.end()
           else:
-              load = re.search(r"\\b" + re.escape(view) + r"\\.loadUrl\\s*\\(", src)
+              load = re.search(r"\b" + re.escape(view) + r"\.loadUrl\s*\(", src)
               if not load: raise SystemExit("Could not locate WebView setup/loadUrl")
               insert_at = load.start()
           if "XtraNotifications" not in src:
