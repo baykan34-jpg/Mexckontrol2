@@ -174,3 +174,26 @@ def place_position_tpsl(position_id, volume, stop_loss, take_profit):
     if not data:
         raise MexcExecutionError("MEXC_TPSL_RESPONSE_EMPTY")
     return data
+
+
+def cancel_order_by_external_oid(symbol, external_oid):
+    """Cancel only the exact persisted order; caller must re-query and verify final state."""
+    if not live_trading_enabled():
+        raise MexcExecutionError("LIVE_TRADING_DISABLED")
+    symbol = str(symbol).upper().strip()
+    external_oid = str(external_oid).strip()
+    if (not symbol.endswith("_USDT") or not symbol.replace("_", "").isalnum()
+            or not external_oid.startswith("XTRA") or len(external_oid) > 32
+            or not external_oid.isalnum()):
+        raise MexcExecutionError("INVALID_ORDER_CANCEL")
+    data = _signed_post("/api/v1/private/order/cancel_with_external", {
+        "symbol": symbol,
+        "externalOid": external_oid,
+    })
+    if not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], dict):
+        raise MexcExecutionError("CANCEL_RESPONSE_AMBIGUOUS")
+    result = data[0]
+    if int(result.get("errorCode", -1)) != 0:
+        raise MexcExecutionError("CANCEL_NOT_CONFIRMED")
+    return {"order_id": str(result.get("orderId") or ""), "cancel_requested": True,
+            "external_oid": external_oid}
