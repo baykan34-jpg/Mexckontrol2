@@ -73,6 +73,49 @@ class LiveExecutionTests(unittest.TestCase):
             self.assertEqual(payload["stopLossPrice"], "90")
             self.assertEqual(payload["takeProfitPrice"], "120")
 
+    def test_signed_get_uses_futures_signature_string_and_sorted_query(self):
+        import hashlib
+        import hmac
+        import json
+        from unittest.mock import patch
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self,*args): return False
+            def read(self): return b'{"success":true,"data":[]}'
+        with patch.object(live.time, "time", return_value=1700000000.0), \
+             patch.object(live.urllib.request, "urlopen", return_value=Response()) as opened:
+            result = live._signed_get("/api/v1/private/position/open_positions",
+                                      {"symbol":"BTC_USDT","page_num":1})
+        request = opened.call_args.args[0]
+        expected = hmac.new(
+            b"test-secret",
+            b"test-key1700000000000page_num=1&symbol=BTC_USDT",
+            hashlib.sha256,
+        ).hexdigest()
+        self.assertEqual(request.get_header("Signature"), expected)
+        self.assertEqual(request.get_header("Apikey"), "test-key")
+        self.assertEqual(result, [])
+
+    def test_signed_post_signs_exact_compact_json_body(self):
+        import hashlib
+        import hmac
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self,*args): return False
+            def read(self): return b'{"success":true,"data":{"orderId":"1"}}'
+        payload = {"symbol":"BTC_USDT","price":"0","vol":"1"}
+        with patch.object(live.time, "time", return_value=1700000000.0), \
+             patch.object(live.urllib.request, "urlopen", return_value=Response()) as opened:
+            result = live._signed_post("/api/v1/private/order/create", payload)
+        request = opened.call_args.args[0]
+        body = b'{"symbol":"BTC_USDT","price":"0","vol":"1"}'
+        expected = hmac.new(
+            b"test-secret", b"test-key1700000000000" + body, hashlib.sha256
+        ).hexdigest()
+        self.assertEqual(request.data, body)
+        self.assertEqual(request.get_header("Signature"), expected)
+        self.assertEqual(result, {"orderId":"1"})
+
     def test_unknown_order_response_is_not_auto_retried(self):
         with patch.dict(os.environ, {"XTRA_LIVE_TRADING": "1"}), \
              patch.object(live, "_signed_post", side_effect=live.MexcExecutionError("MEXC_POST_OUTCOME_UNKNOWN")) as post:
