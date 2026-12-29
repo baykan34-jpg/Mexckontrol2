@@ -79,7 +79,7 @@ def scan_mexc():
     last_error=None
     for attempt in range(3):
         try:
-            raw=get_json("https://contract.mexc.com/api/v1/contract/ticker",timeout=15)
+            raw=get_json("https://api.mexc.com/api/v1/contract/ticker",timeout=15)
             data=raw.get("data") if isinstance(raw,dict) else None
             if isinstance(data,list) and data:
                 rows=select_scan_universe(data,"symbol","amount24")
@@ -100,7 +100,7 @@ def scan_mexc():
         sym=t["symbol"]
         try:
             q=urllib.parse.urlencode({"interval":"Min15"})
-            k=get_json("https://contract.mexc.com/api/v1/contract/kline/"+urllib.parse.quote(sym,safe="_")+"?"+q,timeout=5)
+            k=get_json("https://api.mexc.com/api/v1/contract/kline/"+urllib.parse.quote(sym,safe="_")+"?"+q,timeout=5)
             d=k.get("data") or {}; closes=[float(x) for x in d.get("close",[])]
             price=float(t.get("lastPrice") or 0); change=float(t.get("riseFallRate") or 0)*100
             sig=signal_from_closes(sym,closes,price,change,float(t.get("amount24") or 0))
