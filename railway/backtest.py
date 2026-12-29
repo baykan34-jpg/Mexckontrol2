@@ -105,42 +105,48 @@ def run_backtest(exchange, symbol, days=30, fee_rate=0.0005, slippage_rate=0.000
     candles=sorted({x[0]:x for x in candles}.values(),key=lambda x:x[0])
     if len(candles)<100: raise RuntimeError("INSUFFICIENT_HISTORICAL_CANDLES:"+str(len(candles)))
     trades=[]
-    # Signal is calculated only from candles closed at i; entry is the next candle open.
-    for i in range(55,len(candles)-2):
+    # One position at a time. Signals during an open trade are ignored.
+    # Signal uses only closed candles; entry is the next candle open.
+    i=55
+    while i < len(candles)-2:
         history=candles[:i+1]
         closes=[x[4] for x in history]
         previous=history[-2][4]
         price=history[-1][4]
         change=(price/previous-1)*100 if previous else 0
         signal=_signal(closes,price,change)
-        if not signal: continue
+        if not signal:
+            i += 1
+            continue
         side,score=signal
-        entry_raw=candles[i+1][1]
+        entry_index=i+1
+        entry_raw=candles[entry_index][1]
         entry=entry_raw*(1+slippage_rate if side=="LONG" else 1-slippage_rate)
         stop=entry*(1-STOP_PCT if side=="LONG" else 1+STOP_PCT)
         t1=entry*(1+TARGET1_PCT if side=="LONG" else 1-TARGET1_PCT)
         t2=entry*(1+TARGET2_PCT if side=="LONG" else 1-TARGET2_PCT)
-        outcome="OPEN"; exit_price=candles[-1][4]; exit_index=len(candles)-1; t1_hit=False
-        for j in range(i+1,len(candles)):
-            _,o,h,l,c=candles[j]
+        outcome="OPEN_AT_END"; exit_price=candles[-1][4]; exit_index=len(candles)-1
+        for j in range(entry_index,len(candles)):
+            _,o,h,l,candle_close=candles[j]
             stop_hit=(l<=stop if side=="LONG" else h>=stop)
             first_hit=(h>=t1 if side=="LONG" else l<=t1)
             second_hit=(h>=t2 if side=="LONG" else l<=t2)
-            # Conservative intrabar assumption: stop wins if stop and target occur in same candle.
+            # If stop and a target occur in one candle, assume stop first.
             if stop_hit:
                 outcome="STOP"; exit_price=stop; exit_index=j; break
             if second_hit:
                 outcome="TARGET2"; exit_price=t2; exit_index=j; break
-            if first_hit and not t1_hit:
-                # Simplified model: close the full position at target 1.
+            if first_hit:
                 outcome="TARGET1_ONLY"; exit_price=t1; exit_index=j; break
-        if outcome=="OPEN": outcome="OPEN_AT_END"
         direction=1 if side=="LONG" else -1
         gross=(exit_price/entry-1)*direction
-        # Conservative simple round-trip costs, applied to full position.
         net=gross-2*fee_rate-2*slippage_rate
-        trades.append({"side":side,"score":score,"entry_time":candles[i+1][0],"exit_time":candles[exit_index][0],
+        trades.append({"side":side,"score":score,"entry_time":candles[entry_index][0],"exit_time":candles[exit_index][0],
                        "outcome":outcome,"gross_return_pct":round(gross*100,4),"net_return_pct":round(net*100,4)})
+        # No overlapping trades: resume signal search only after this trade exits.
+        if outcome=="OPEN_AT_END":
+            break
+        i=max(i+1,exit_index)
     closed=[x for x in trades if x["outcome"]!="OPEN_AT_END"]
     wins=sum(1 for x in closed if x["net_return_pct"]>0)
     losses=sum(1 for x in closed if x["net_return_pct"]<=0)
