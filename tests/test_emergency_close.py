@@ -32,10 +32,12 @@ class EmergencyCloseTests(unittest.TestCase):
         incident = {"incident_id": "inc-1", "automatic_close": False}
         close = {"external_oid": "XTRA0123456789ABCDEF"}
         order = {"externalOid": close["external_oid"], "state": 3, "dealVol": 0.01}
-        with mock.patch.object(worker, "trigger_unprotected_position_alert", return_value=incident), \\
-             mock.patch("live_execution.close_exact_position", return_value=close) as submit, \\
-             mock.patch.object(worker, "mexc_order_by_external_oid", return_value=order), \\
-             mock.patch.object(worker, "mexc_open_position_rows", return_value=[]):
+        with (
+            mock.patch.object(worker, "trigger_unprotected_position_alert", return_value=incident),
+            mock.patch("live_execution.close_exact_position", return_value=close) as submit,
+            mock.patch.object(worker, "mexc_order_by_external_oid", return_value=order),
+            mock.patch.object(worker, "mexc_open_position_rows", return_value=[]),
+        ):
             result = worker.emergency_close_unprotected_position(
                 intent=self.intent, position=self.position, reason="TP_SL_FAILED"
             )
@@ -47,10 +49,12 @@ class EmergencyCloseTests(unittest.TestCase):
         incident = {"incident_id": "inc-2", "automatic_close": False}
         close = {"external_oid": "XTRA0123456789ABCDEF"}
         order = {"externalOid": close["external_oid"], "state": 1, "dealVol": 0}
-        with mock.patch.object(worker, "trigger_unprotected_position_alert", return_value=incident), \\
-             mock.patch("live_execution.close_exact_position", return_value=close) as submit, \\
-             mock.patch.object(worker, "mexc_order_by_external_oid", return_value=order), \\
-             mock.patch.object(worker, "mexc_open_position_rows") as positions:
+        with (
+            mock.patch.object(worker, "trigger_unprotected_position_alert", return_value=incident),
+            mock.patch("live_execution.close_exact_position", return_value=close) as submit,
+            mock.patch.object(worker, "mexc_order_by_external_oid", return_value=order),
+            mock.patch.object(worker, "mexc_open_position_rows") as positions,
+        ):
             result = worker.emergency_close_unprotected_position(
                 intent=self.intent, position=self.position, reason="TP_SL_FAILED"
             )
@@ -63,10 +67,12 @@ class EmergencyCloseTests(unittest.TestCase):
         incident = {"incident_id": "inc-3", "automatic_close": False}
         close = {"external_oid": "XTRA0123456789ABCDEF"}
         order = {"externalOid": close["external_oid"], "state": 3, "dealVol": 0.01}
-        with mock.patch.object(worker, "trigger_unprotected_position_alert", return_value=incident), \\
-             mock.patch("live_execution.close_exact_position", return_value=close), \\
-             mock.patch.object(worker, "mexc_order_by_external_oid", return_value=order), \\
-             mock.patch.object(worker, "mexc_open_position_rows", return_value=[self.position]):
+        with (
+            mock.patch.object(worker, "trigger_unprotected_position_alert", return_value=incident),
+            mock.patch("live_execution.close_exact_position", return_value=close),
+            mock.patch.object(worker, "mexc_order_by_external_oid", return_value=order),
+            mock.patch.object(worker, "mexc_open_position_rows", return_value=[self.position]),
+        ):
             result = worker.emergency_close_unprotected_position(
                 intent=self.intent, position=self.position, reason="TP_SL_FAILED"
             )
