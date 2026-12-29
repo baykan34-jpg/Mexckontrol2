@@ -1,0 +1,30 @@
+name: XTRA direction diagnostics
+on:
+  push:
+    branches:
+      - backtest-direction-diagnostics
+    paths:
+      - .github/workflows/xtra-direction-diagnostics.yml
+      - railway/backtest_direction_diagnostics.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run 40 read-only LONG and SHORT diagnostics
+        run: python railway/backtest_direction_diagnostics.py
+      - name: Upload diagnostic results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xtra-direction-diagnostics-results
+          path: direction-diagnostics-results.json
+          if-no-files-found: ignore
+          retention-days: 14
