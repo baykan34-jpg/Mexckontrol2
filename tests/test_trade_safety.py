@@ -406,8 +406,8 @@ class TradeSafetyTests(unittest.TestCase):
         worker.transition_trade_intent(row["id"],"PREFLIGHTED")
         worker.claim_trade_intent_for_submission(row["id"])
         pending={"externalOid":row["external_oid"],"state":1,"symbol":"BTC_USDT"}
-        with mock.patch.object(worker,"mexc_order_by_external_oid",return_value=pending) as lookup, \\
-             mock.patch.object(worker,"mexc_private_post") as post:
+        with (mock.patch.object(worker,"mexc_order_by_external_oid",return_value=pending) as lookup,
+              mock.patch.object(worker,"mexc_private_post") as post):
             result=worker.reconcile_trade_intent(row["id"])
         self.assertEqual(result["status"],"SUBMITTING")
         self.assertFalse(result["retry_order"])
@@ -423,9 +423,9 @@ class TradeSafetyTests(unittest.TestCase):
                "dealAvgPrice":100,"orderId":"ord-1","positionId":"pos-1"}
         position={"positionId":"pos-1","symbol":"ETH_USDT","positionType":1,
                   "state":1,"holdVol":2,"holdAvgPrice":100}
-        with mock.patch.object(worker,"mexc_order_by_external_oid",return_value=order), \\
-             mock.patch.object(worker,"find_position_for_fill",return_value=position), \\
-             mock.patch.object(worker,"verify_position_tpsl",return_value={"verified":True}):
+        with (mock.patch.object(worker,"mexc_order_by_external_oid",return_value=order),
+              mock.patch.object(worker,"find_position_for_fill",return_value=position),
+              mock.patch.object(worker,"verify_position_tpsl",return_value={"verified":True})):
             result=worker.reconcile_trade_intent(row["id"])
         self.assertTrue(result["ok"])
         self.assertEqual(result["status"],"PROTECTED")
@@ -440,9 +440,9 @@ class TradeSafetyTests(unittest.TestCase):
                "dealAvgPrice":100,"orderId":"ord-2","positionId":"pos-2"}
         position={"positionId":"pos-2","symbol":"SOL_USDT","positionType":2,
                   "state":1,"holdVol":1,"holdAvgPrice":100}
-        with mock.patch.object(worker,"mexc_order_by_external_oid",return_value=order), \\
-             mock.patch.object(worker,"find_position_for_fill",return_value=position), \\
-             mock.patch.object(worker,"verify_position_tpsl",return_value={"verified":False,"status":"TP_SL_MISSING"}):
+        with (mock.patch.object(worker,"mexc_order_by_external_oid",return_value=order),
+              mock.patch.object(worker,"find_position_for_fill",return_value=position),
+              mock.patch.object(worker,"verify_position_tpsl",return_value={"verified":False,"status":"TP_SL_MISSING"})):
             result=worker.reconcile_trade_intent(row["id"])
         self.assertFalse(result["ok"])
         self.assertEqual(result["status"],"FILLED")
