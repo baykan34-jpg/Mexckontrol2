@@ -86,6 +86,17 @@ def execute_claimed_intent(
         position_volume = float(position["holdVol"])
         mark_filled(order_id=order_id, position_id=str(position["positionId"]),
                     entry_price=float(position.get("holdAvgPrice") or avg_price))
+        if exchange_state == 2:
+            # The unfilled remainder can still increase exposure after this
+            # snapshot, making a full-volume TP/SL immediately stale. Halt and
+            # escalate; do not mark protected or place protection for a partial.
+            emergency = _handle_unprotected(
+                on_unprotected, intent, position, "PARTIAL_ORDER_REMAINDER_STILL_OPEN"
+            )
+            return {"ok": False, "status": "PARTIAL_ORDER_REMAINDER_STILL_OPEN",
+                    "order_id": order_id, "position_id": str(position["positionId"]),
+                    "volume": position_volume, "emergency_action": emergency,
+                    "retry_allowed": False}
         try:
             place_tpsl(position_id=int(position["positionId"]), volume=position_volume,
                        stop_loss=float(intent["stop_loss"]), take_profit=float(intent["take_profit"]))
@@ -147,6 +158,13 @@ def reconcile_claimed_intent(
         if intent.get("status") == "SUBMITTING":
             mark_filled(order_id=order_id, position_id=position_id,
                         entry_price=float(position.get("holdAvgPrice") or avg_price))
+        if state == 2:
+            # A live remainder may fill after this read and enlarge the position.
+            # Leave it unprotected/under operator review rather than falsely
+            # certifying TP/SL against a volume that can change.
+            return {"ok": False, "status": "PARTIAL_ORDER_REMAINDER_STILL_OPEN",
+                    "order_id": order_id, "position_id": position_id,
+                    "volume": volume, "retry_allowed": False}
         try:
             place_tpsl(position_id=int(position["positionId"]), volume=volume,
                        stop_loss=float(intent["stop_loss"]),
