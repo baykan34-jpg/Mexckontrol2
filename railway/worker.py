@@ -441,11 +441,13 @@ def init_trade_db():
             status TEXT NOT NULL DEFAULT 'OPEN', created_at TEXT NOT NULL)""")
 
 def bot_daily_loss_status():
-    """Realized and unrealized PnL for bot-owned position IDs only; manual positions excluded."""
-    now=datetime.now(timezone.utc)
-    day=now.date().isoformat()
-    start_ms=int(datetime(now.year,now.month,now.day,tzinfo=timezone.utc).timestamp()*1000)
-    end_ms=int(now.timestamp()*1000)
+    """Daily realized/unrealized PnL for bot-owned position IDs only; manual positions excluded."""
+    from zoneinfo import ZoneInfo
+    local_now=datetime.now(ZoneInfo("Europe/Istanbul"))
+    day=local_now.date().isoformat()
+    utc_start=local_now.replace(hour=0,minute=0,second=0,microsecond=0).astimezone(timezone.utc)
+    start_ms=int(utc_start.timestamp()*1000)
+    end_ms=int(datetime.now(timezone.utc).timestamp()*1000)
     realized=0.0
     unrealized=0.0
     synced=0
@@ -455,8 +457,11 @@ def bot_daily_loss_status():
     if known:
         try:
             history=mexc_private_get("/api/v1/private/position/list/history_positions",
-                {"start_time":start_ms,"end_time":end_ms,"page_num":1,"page_size":100}) or {}
-            history_rows=history.get("resultList",[]) if isinstance(history,dict) else history
+                {"start_time":start_ms,"end_time":end_ms,"page_num":1,"page_size":100}) or []
+            if isinstance(history,dict):
+                history_rows=history.get("resultList",history.get("data",[]))
+            else:
+                history_rows=history
             if not isinstance(history_rows,list): raise RuntimeError("MEXC_HISTORY_FORMAT_INVALID")
             for item in history_rows:
                 if not isinstance(item,dict): continue
@@ -468,7 +473,7 @@ def bot_daily_loss_status():
                 if not math.isfinite(value): raise RuntimeError("MEXC_REALIZED_PNL_INVALID")
                 with DB_LOCK, db_connect() as con:
                     con.execute("INSERT INTO bot_daily_pnl(trade_intent_id,pnl_usdt,trade_day_utc,created_at) VALUES(?,?,?,?) ON CONFLICT(trade_intent_id) DO UPDATE SET pnl_usdt=excluded.pnl_usdt,trade_day_utc=excluded.trade_day_utc",
-                        (pid,value,day,now.isoformat()))
+                        (known[pid]["id"],value,day,datetime.now(timezone.utc).isoformat()))
                 realized+=value
                 synced+=1
         except Exception as exc:
@@ -493,7 +498,7 @@ def bot_daily_loss_status():
                     "source":"bot_position_ids_only"}
     total=realized+unrealized
     halted=total <= -MAX_DAILY_LOSS_USDT
-    return {"ok":not halted,"trade_day_utc":day,"realized_pnl_usdt":round(realized,8),
+    return {"ok":not halted,"trade_day_istanbul":day,"realized_pnl_usdt":round(realized,8),
             "unrealized_pnl_usdt":round(unrealized,8),"total_pnl_usdt":round(total,8),
             "daily_loss_limit_usdt":MAX_DAILY_LOSS_USDT,
             "remaining_loss_budget_usdt":round(max(0,MAX_DAILY_LOSS_USDT+total),8),
