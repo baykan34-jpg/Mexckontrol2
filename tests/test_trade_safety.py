@@ -363,6 +363,14 @@ class TradeSafetyTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["open_positions"],1)
 
+    def test_unfilled_intent_cannot_claim_matching_manual_position(self):
+        row, _ = worker.create_trade_intent("BTC_USDT", "LONG", "stale-intent-key")
+        worker.transition_trade_intent(row["id"], "PREFLIGHTED")
+        with worker.DB_LOCK, worker.db_connect() as con:
+            con.execute("UPDATE trade_intents SET position_id=? WHERE id=?", ("manual-77", row["id"]))
+        rows=[{"positionId":"manual-77","symbol":"BTC_USDT","state":1,"holdVol":1}]
+        self.assertEqual(worker.bot_owned_open_positions(rows), [])
+
     def test_tpsl_query_uses_documented_unfinished_order_endpoint(self):
         position={"positionId":501,"symbol":"BTC_USDT","positionType":1,"holdVol":1}
         with mock.patch.object(worker,"mexc_private_get",return_value=[]) as api:
