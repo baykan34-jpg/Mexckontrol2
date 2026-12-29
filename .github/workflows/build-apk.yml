@@ -189,3 +189,4 @@ jobs:
           name: XTRA-TRADE-PRO-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+# Rebuild from the complete incident-alert integration commit.
