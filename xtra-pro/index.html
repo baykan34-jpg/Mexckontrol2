@@ -26,9 +26,9 @@ body{background:#080f1a;padding-bottom:88px;padding-top:env(safe-area-inset-top)
 <div class="card" id="cloudPanel" style="margin-top:10px"><div class="qhead"><b>BULUT TARAMASI</b><span id="cloudState">Bağlanıyor…</span></div><div class="meta" id="cloudSummary">Sunucu arka planda MEXC + Binance vadeli piyasalarını tarıyor.</div><div class="meta" id="cloudLeaders" style="margin-top:6px"></div><div class="toolbar" style="margin-top:10px"><button id="scanPauseBtn" onclick="setCloudScanning(false)">Taramayı durdur</button><button id="scanResumeBtn" onclick="setCloudScanning(true)">Taramayı başlat</button></div><div class="meta" id="scanControlStatus" style="margin-top:6px">Tarama kontrolü sunucuya bağlanıyor.</div></div>
 <div class="card" style="margin-top:10px"><b>Güvenli bulut erişimi</b><div class="meta">Sunucu erişim anahtarını buraya gir. Bu anahtar MEXC API anahtarından farklıdır.</div><input id="appToken" class="trade-input" type="password" autocomplete="off" placeholder="Bulut erişim anahtarı"><button style="margin-top:8px" onclick="saveAppToken()">Bağlantı anahtarını kaydet</button><div class="meta" id="appTokenState">Anahtar bu cihazda saklanır.</div></div>
 <div class="section" id="signals-heading"><h2>Sinyaller</h2><span class="hint" id="listCaption">İki borsada aynı yönde oluşan ortak sinyaller</span><div class="toolbar"><button onclick="scan()">↻ Tara</button></div></div>
+<div class="section" style="margin-top:14px"><h2>Canlı sinyal takip merkezi</h2><span class="hint" id="trackerSummary">Takip verisi bekleniyor</span></div><div id="signalTracker" class="list"><div class="empty">Bulut taramasından ilk fiyatlar geldiğinde takip başlayacak.</div></div><div class="hint" style="margin:4px 2px 12px">Takip seviyeleri referans amaçlıdır; otomatik emir gönderilmez.</div>
 <div class="tabs"><button class="tab active" data-mode="common">Ortak sinyaller</button><button class="tab" data-mode="binance">Binance</button><button class="tab" data-mode="mexc">MEXC</button><button class="tab" data-mode="long">LONG 20</button><button class="tab" data-mode="short">SHORT 20</button></div>
 <div id="signals" class="list"><div class="empty">Piyasa taraması hazırlanıyor…</div></div>
-<div class="section"><h2>Sinyal takip merkezi</h2><span class="hint" id="trackerSummary">Henüz takip yok</span></div><div id="signalTracker" class="list"><div class="empty">Yeni sinyaller geldikçe otomatik takibe alınır.</div></div>
 <div id="detail" class="detail"><div class="top"><b id="dTitle">Coin analizi</b><div class="toolbar"><button onclick="openMexcTrade()" style="background:#124438;border-color:#1a8b70;color:#7cf0ca">MEXC’DE İŞLEM SAYFASINI AÇ ↗</button><button onclick="closeDetail()">Kapat ✕</button></div></div><div class="sub" id="dSub"></div><canvas id="chart" width="700" height="260"></canvas><div class="grid2" id="metrics"></div></div>
 <div class="section" id="paper-trade"><h2>Sanal işlem</h2><span class="hint">Kendi emrin · Simülasyon</span></div>
 <div class="card" style="display:grid;gap:10px">
@@ -244,19 +244,21 @@ function updateSignalTracker(exchanges){
    if(!x||!['LONG','SHORT'].includes(x.side)||!Number.isFinite(Number(x.price))||Number(x.price)<=0)continue;
    const key=exchange+':'+x.symbol+':'+x.side;
    let item=trackedSignals[key];
-   if(!item||item.status==='STOP'||item.status==='HEDEF 2'){
+   if(!item){
     const lv=trackerLevels(x);
     item=trackedSignals[key]={key,exchange,symbol:x.symbol,side:x.side,...lv,status:'TAKİPTE',firstSeen:now,lastSeen:now,price:Number(x.price),score:Number(x.score||0)};
    }else{
     item.price=Number(x.price);item.lastSeen=now;item.score=Number(x.score||item.score||0);
-    const p=item.price, long=item.side==='LONG';
-    const stopHit=long?p<=item.stop:p>=item.stop;
-    const t2Hit=long?p>=item.target2:p<=item.target2;
-    const t1Hit=long?p>=item.target1:p<=item.target1;
-    if(stopHit&&t2Hit)item.status='ATLANDI · SEVİYE BELİRSİZ';
-    else if(stopHit)item.status='STOP';
-    else if(t2Hit)item.status='HEDEF 2';
-    else if(t1Hit)item.status='HEDEF 1';
+    if(item.status!=='STOP'&&item.status!=='HEDEF 2'&&item.status!=='ATLANDI · SEVİYE BELİRSİZ'){
+     const p=item.price, long=item.side==='LONG';
+     const stopHit=long?p<=item.stop:p>=item.stop;
+     const t2Hit=long?p>=item.target2:p<=item.target2;
+     const t1Hit=long?p>=item.target1:p<=item.target1;
+     if(stopHit&&t2Hit)item.status='ATLANDI · SEVİYE BELİRSİZ';
+     else if(stopHit)item.status='STOP';
+     else if(t2Hit)item.status='HEDEF 2';
+     else if(t1Hit)item.status='HEDEF 1';
+    }
    }
   }
  }
