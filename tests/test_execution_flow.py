@@ -126,19 +126,27 @@ class ExecutionFlowTests(unittest.TestCase):
         emergency.assert_called_once()
         self.protected.assert_not_called()
 
-    def test_partial_fill_protects_actual_open_position_volume(self):
+    def test_partial_fill_with_open_remainder_halts_and_escalates(self):
         self.order["state"] = 2
         self.order["dealVol"] = 0.004
         self.position["holdVol"] = 0.004
-        result = self.run_flow()
-        self.assertEqual(result["status"], "PROTECTED")
-        self.assertEqual(result["volume"], 0.004)
-        self.place.assert_called_once_with(
-            position_id=77, volume=0.004, stop_loss=60000.0, take_profit=62000.0
+        emergency = Mock(return_value={"new_entries_paused": True})
+        result = flow.execute_claimed_intent(
+            self.intent, calculate_volume=self.sizing, submit_entry=self.submit,
+            lookup_order=self.lookup, find_position=self.find, place_tpsl=self.place,
+            verify_tpsl=self.verify, mark_filled=self.filled,
+            mark_protected=self.protected, on_unprotected=emergency,
         )
-        self.protected.assert_called_once()
+        self.assertEqual(result["status"], "PARTIAL_ORDER_REMAINDER_STILL_OPEN")
+        self.assertEqual(result["volume"], 0.004)
+        self.assertFalse(result["retry_allowed"])
+        emergency.assert_called_once()
+        self.assertEqual(emergency.call_args.kwargs["reason"],
+                         "PARTIAL_ORDER_REMAINDER_STILL_OPEN")
+        self.place.assert_not_called()
+        self.protected.assert_not_called()
 
-    def test_recovery_protects_partial_fill_actual_position_volume(self):
+    def test_recovery_partial_fill_with_open_remainder_is_not_marked_protected(self):
         self.order["state"] = 2
         self.order["dealVol"] = 0.003
         self.position["holdVol"] = 0.003
@@ -147,12 +155,11 @@ class ExecutionFlowTests(unittest.TestCase):
             place_tpsl=self.place, verify_tpsl=self.verify,
             mark_filled=self.filled, mark_protected=self.protected,
         )
-        self.assertEqual(result["status"], "PROTECTED")
+        self.assertEqual(result["status"], "PARTIAL_ORDER_REMAINDER_STILL_OPEN")
         self.assertEqual(result["volume"], 0.003)
         self.submit.assert_not_called()
-        self.place.assert_called_once_with(
-            position_id=77, volume=0.003, stop_loss=60000.0, take_profit=62000.0
-        )
+        self.place.assert_not_called()
+        self.protected.assert_not_called()
 
     def test_sizing_uses_approved_margin_not_hardcoded_default(self):
         result = self.run_flow()
