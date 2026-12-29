@@ -871,6 +871,39 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS"); self.send_header("Access-Control-Allow-Headers","Content-Type, X-XTRA-Confirm, X-XTRA-Token")
         self.end_headers()
     def do_POST(self):
+        if self.path == "/api/backtest/batch":
+            if not app_authorized(self.headers):
+                self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
+            try:
+                length=int(self.headers.get("Content-Length","0"))
+                if length<2 or length>4096: raise ValueError("INVALID_BODY_SIZE")
+                body=json.loads(self.rfile.read(length).decode("utf-8"))
+                exchange=str(body.get("exchange","mexc")).lower()
+                if exchange not in ("mexc","binance"): raise ValueError("INVALID_EXCHANGE")
+                symbols=body.get("symbols")
+                if symbols is None:
+                    with LOCK:
+                        exchange_data=STATE.get("exchanges",{}).get(exchange,{})
+                        symbols=[x.get("symbol") for x in (exchange_data.get("longs",[])+exchange_data.get("shorts",[]))]
+                symbols=list(dict.fromkeys(str(x).upper().strip() for x in symbols if x))
+                if not symbols: raise ValueError("NO_SYMBOLS_AVAILABLE")
+                if len(symbols)>10: raise ValueError("MAX_10_SYMBOLS_PER_BATCH")
+                from backtest import run_backtest
+                results=[]; failed=[]
+                for symbol in symbols:
+                    try:
+                        results.append(run_backtest(exchange,symbol,int(body.get("days",30)),
+                            float(body.get("fee_rate",0.0005)),float(body.get("slippage_rate",0.0002))))
+                    except Exception as exc:
+                        failed.append({"symbol":symbol,"error":str(exc)[:140]})
+                ranked=sorted(results,key=lambda x:(x.get("net_return_pct") if x.get("net_return_pct") is not None else -1e9),reverse=True)
+                self.send_json({"ok":True,"exchange":exchange,"requested":len(symbols),
+                    "completed":len(results),"failed":failed,"results":ranked,
+                    "orders_enabled":False,"mode":"HISTORICAL_SIMULATION_ONLY"})
+            except Exception as e:
+                self.send_json({"ok":False,"error":str(e)[:180],"orders_enabled":False})
+            return
         if self.path == "/api/backtest":
             if not app_authorized(self.headers):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
