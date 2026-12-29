@@ -19,7 +19,7 @@ jobs:
         run: |
           mkdir -p app/src/main/assets
           cp xtra-pro/index.html app/src/main/assets/index.html
-      - name: Enable Android WebView network access for exchange APIs and local bridge
+      - name: Add native Android notifications and background emergency monitor
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -31,44 +31,64 @@ jobs:
           tree = ET.parse(manifest)
           root = tree.getroot()
           ns = "{http://schemas.android.com/apk/res/android}"
-
-          if not any(el.tag == "uses-permission" and el.get(ns + "name") == "android.permission.INTERNET" for el in root):
-              perm = ET.Element("uses-permission")
-              perm.set(ns + "name", "android.permission.INTERNET")
-              root.insert(0, perm)
-
-          # The app talks to its Termux bridge over HTTP on 127.0.0.1.
-          # Android 9+ blocks cleartext traffic by default unless explicitly allowed.
-          # The dashboard itself is packaged locally and uses HTTPS for public market APIs.
+          for permission in ["android.permission.INTERNET", "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED"]:
+              if not any(e.tag == "uses-permission" and e.get(ns+"name") == permission for e in root):
+                  p = ET.Element("uses-permission"); p.set(ns+"name", permission); root.insert(0,p)
           app = root.find("application")
-          if app is None:
-              raise SystemExit("Android manifest has no application element")
-          app.set(ns + "usesCleartextTraffic", "true")
-          tree.write(manifest, encoding="utf-8", xml_declaration=True)
-
+          if app is None: raise SystemExit("Manifest application missing")
+          app.set(ns+"usesCleartextTraffic", "true")
           java_files = list(Path("app/src/main/java").rglob("*.java"))
           target = next((p for p in java_files if "WebView" in p.read_text(encoding="utf-8")), None)
-          if target is None:
-              raise SystemExit("Could not locate Android WebView Activity source")
+          if target is None: raise SystemExit("WebView Activity not found")
           src = target.read_text(encoding="utf-8")
-          if "setAllowUniversalAccessFromFileURLs(true)" not in src:
-              m = re.search(r'WebView\\s+(\\w+)\\s*=\\s*[^;]*findViewById\\([^;]+;', src)
-              if not m:
-                  m = re.search(r'(\\w+)\\s*=\\s*\\(WebView\\)\\s*findViewById\\([^;]+;', src)
-              if not m:
-                  raise SystemExit("Could not safely locate WebView initialization in " + str(target))
-              view = m.group(1)
-              block = (
-                  "\\n        " + view + ".getSettings().setJavaScriptEnabled(true);" +
-                  "\\n        " + view + ".getSettings().setDomStorageEnabled(true);" +
-                  "\\n        " + view + ".getSettings().setAllowFileAccess(true);" +
-                  "\\n        " + view + ".getSettings().setAllowContentAccess(true);" +
-                  "\\n        " + view + ".getSettings().setAllowUniversalAccessFromFileURLs(true);" +
-                  "\\n        " + view + ".getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);"
-              )
-              src = src[:m.end()] + block + src[m.end():]
+          pkg = re.search(r"^\\s*package\\s+([\\w.]+)\\s*;", src, re.M)
+          if not pkg: raise SystemExit("Could not identify Android package")
+          package = pkg.group(1)
+          m = re.search(r"WebView\\s+(\\w+)\\s*=\\s*[^;]*findViewById\\([^;]+;", src)
+          if not m: m = re.search(r"(\\w+)\\s*=\\s*\\(WebView\\)\\s*findViewById\\([^;]+;", src)
+          if not m: raise SystemExit("Could not safely locate WebView initialization")
+          view = m.group(1)
+          if "XtraNotifications" not in src:
+              src = src[:m.end()] + "\\n        " + view + ".getSettings().setJavaScriptEnabled(true);\\n        " + view + ".getSettings().setDomStorageEnabled(true);\\n        " + view + ".getSettings().setAllowFileAccess(true);\\n        " + view + ".getSettings().setAllowContentAccess(true);\\n        " + view + ".getSettings().setAllowUniversalAccessFromFileURLs(true);\\n        " + view + ".getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);\\n        " + view + ".addJavascriptInterface(new XtraNotifications(this), \\"XtraNotifications\\");\\n        XtraEmergencyScheduler.schedule(this);\\n" + src[m.end():]
               target.write_text(src, encoding="utf-8")
-          print("Internet and local Termux HTTP access configured for WebView.")
+          base = Path("app/src/main/java") / Path(*package.split("."))
+          base.mkdir(parents=True, exist_ok=True)
+          (base/"XtraNotifications.java").write_text('''package PACKAGE;
+          import android.app.Activity;
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.os.Build;
+          import android.webkit.JavascriptInterface;
+          public class XtraNotifications {
+            private final Activity activity;
+            public XtraNotifications(Activity a){activity=a; ensureChannel(a);}
+            static void ensureChannel(Context c){if(Build.VERSION.SDK_INT>=26){NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);nm.createNotificationChannel(new NotificationChannel("xtra_emergency","XTRA acil durumlar",NotificationManager.IMPORTANCE_HIGH));}}
+            @JavascriptInterface public void requestPermission(){activity.runOnUiThread(()->{if(Build.VERSION.SDK_INT>=33 && activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)activity.requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},9017);});}
+            @JavascriptInterface public boolean hasPermission(){return Build.VERSION.SDK_INT<33 || activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS")==android.content.pm.PackageManager.PERMISSION_GRANTED;}
+            @JavascriptInterface public void setCloudToken(String token){activity.getSharedPreferences("xtra_native",0).edit().putString("token",token==null?"":token).apply();}
+            @JavascriptInterface public void notifyNow(String title,String body,int id){activity.runOnUiThread(()->XtraEmergencyReceiver.show(activity,title,body,id));}
+          }
+          '''.replace("PACKAGE",package),encoding="utf-8")
+          (base/"XtraEmergencyScheduler.java").write_text('''package PACKAGE;
+          import android.app.AlarmManager; import android.app.PendingIntent; import android.content.Context; import android.content.Intent; import android.os.Build;
+          public class XtraEmergencyScheduler { public static void schedule(Context c){Intent i=new Intent(c,XtraEmergencyReceiver.class);PendingIntent p=PendingIntent.getBroadcast(c,771,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);AlarmManager a=(AlarmManager)c.getSystemService(Context.ALARM_SERVICE);a.setInexactRepeating(AlarmManager.RTC_WAKEUP,System.currentTimeMillis()+60000,15*60*1000,p);} }
+          '''.replace("PACKAGE",package),encoding="utf-8")
+          (base/"XtraEmergencyReceiver.java").write_text('''package PACKAGE;
+          import android.content.BroadcastReceiver; import android.content.Context; import android.content.Intent; import android.app.Notification; import android.app.NotificationManager; import android.app.PendingIntent; import android.os.Build; import android.content.SharedPreferences; import org.json.JSONArray; import org.json.JSONObject; import java.net.HttpURLConnection; import java.net.URL; import java.io.ByteArrayOutputStream; import java.io.InputStream;
+          public class XtraEmergencyReceiver extends BroadcastReceiver {
+            public void onReceive(Context c,Intent i){if(Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())){XtraEmergencyScheduler.schedule(c);return;} new Thread(()->poll(c)).start();}
+            static void show(Context c,String title,String body,int id){XtraNotifications.ensureChannel(c);if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,"xtra_emergency"):new Notification.Builder(c);b.setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setAutoCancel(true);((NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(id,b.build());}
+            static void poll(Context c){try{SharedPreferences p=c.getSharedPreferences("xtra_native",0);String token=p.getString("token","");if(token.isEmpty())return;HttpURLConnection h=(HttpURLConnection)new URL("https://xtra-trade-pro-worker-production.up.railway.app/api/emergency/incidents").openConnection();h.setRequestProperty("X-XTRA-Token",token);h.setConnectTimeout(10000);h.setReadTimeout(10000);InputStream in=h.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[4096];int n;while((n=in.read(buf))>0)out.write(buf,0,n);h.disconnect();JSONArray arr=new JSONObject(out.toString("UTF-8")).optJSONArray("incidents");if(arr==null)return;for(int x=0;x<arr.length();x++){JSONObject v=arr.getJSONObject(x);if(!"OPEN".equals(v.optString("status")))continue;String id=v.optString("id");String key="seen_"+id;if(p.getBoolean(key,false))continue;String body=v.optString("symbol")+" pozisyon "+v.optString("position_id")+" için TP/SL koruması doğrulanamadı.";show(c,"XTRA TRADE PRO · ACİL DURUM",body,id.hashCode());p.edit().putBoolean(key,true).apply();}}catch(Exception ignored){}}
+          }
+          '''.replace("PACKAGE",package),encoding="utf-8")
+          receiver=ET.Element("receiver");receiver.set(ns+"name",".XtraEmergencyReceiver");receiver.set(ns+"enabled","true");receiver.set(ns+"exported","false")
+          f=ET.SubElement(receiver,"intent-filter");a=ET.SubElement(f,"action");a.set(ns+"name","android.intent.action.BOOT_COMPLETED")
+          if not any(e.tag=="receiver" and e.get(ns+"name")==".XtraEmergencyReceiver" for e in app):app.append(receiver)
+          tree.write(manifest,encoding="utf-8",xml_declaration=True)
+          print("Native notification bridge and 15-minute background incident polling installed.")
           PY
       - uses: actions/setup-java@v4
         with:
