@@ -217,6 +217,19 @@ class TradeSafetyTests(unittest.TestCase):
         self.assertFalse(hasattr(worker, "execute_confirmed_trade"))
         self.assertFalse(worker.get_live_order_switch())
 
+    def test_fill_position_match_requires_exact_exchange_position_id(self):
+        order={"state":3,"dealVol":1,"dealAvgPrice":100}
+        positions=[{"positionId":"manual-1","symbol":"BTC_USDT","positionType":1,
+                    "state":1,"holdVol":1}]
+        with mock.patch.object(worker,"mexc_private_get",return_value=positions):
+            self.assertIsNone(worker.find_position_for_fill("BTC_USDT","LONG",order))
+            order["positionId"]="bot-position-2"
+            self.assertIsNone(worker.find_position_for_fill("BTC_USDT","LONG",order))
+            positions.append({"positionId":"bot-position-2","symbol":"BTC_USDT",
+                              "positionType":1,"state":1,"holdVol":1})
+            self.assertEqual(worker.find_position_for_fill("BTC_USDT","LONG",order)["positionId"],
+                             "bot-position-2")
+
     def test_tpsl_payload_is_bound_to_position(self):
         p={"positionId":123,"holdVol":2,"holdAvgPrice":100,"positionType":1}
         payload=worker.build_position_tpsl_payload(p,95,110)
