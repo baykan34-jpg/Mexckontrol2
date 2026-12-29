@@ -325,6 +325,38 @@ def mexc_private_get(path, params=None):
     with urllib.request.urlopen(req,timeout=12) as r: data=json.loads(r.read().decode())
     if not data.get("success"): raise RuntimeError("MEXC_API_REJECTED_"+str(data.get("code","unknown")))
     return data.get("data")
+
+
+def mexc_private_post(path, payload):
+    """Signed MEXC Futures JSON POST. Caller must enforce the live-order kill switch.
+
+    MEXC signs the exact compact JSON body for POST requests; never reuse the GET
+    query-string signature. This transport is deliberately not wired to an HTTP
+    route or background scanner until execution tests and explicit live approval.
+    """
+    key=os.environ.get("MEXC_ACCESS_KEY","").strip()
+    secret=os.environ.get("MEXC_SECRET_KEY","").strip()
+    if not key or not secret:
+        raise RuntimeError("MEXC_API_KEYS_MISSING")
+    if not isinstance(payload,dict) or not path.startswith("/api/v1/private/"):
+        raise ValueError("INVALID_PRIVATE_POST_REQUEST")
+    body=json.dumps(payload,separators=(",",":"),ensure_ascii=False,allow_nan=False)
+    ts=str(int(time.time()*1000))
+    signature=hmac.new(secret.encode(),(key+ts+body).encode(),hashlib.sha256).hexdigest()
+    req=urllib.request.Request(
+        "https://api.mexc.com"+path,
+        data=body.encode("utf-8"),
+        headers={"ApiKey":key,"Request-Time":ts,"Signature":signature,
+                 "Recv-Window":"10000","Content-Type":"application/json",
+                 "User-Agent":"XTRA-TRADE-PRO/1.0","Accept":"application/json"},
+        method="POST")
+    with urllib.request.urlopen(req,timeout=12) as response:
+        result=json.loads(response.read().decode("utf-8"))
+    if not isinstance(result,dict) or not result.get("success"):
+        code=result.get("code","unknown") if isinstance(result,dict) else "invalid_response"
+        raise RuntimeError("MEXC_API_REJECTED_"+str(code))
+    return result.get("data")
+
 def mexc_contract_sizing(symbol, margin_usdt=25, leverage=10):
     """Read-only contract validation and conservative market-order volume estimate."""
     from decimal import Decimal, ROUND_DOWN
