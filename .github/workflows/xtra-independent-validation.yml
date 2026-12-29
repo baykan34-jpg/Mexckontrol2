@@ -1,0 +1,30 @@
+name: XTRA independent strategy validation
+on:
+  push:
+    branches:
+      - backtest-independent-validation
+    paths:
+      - .github/workflows/xtra-independent-validation.yml
+      - railway/backtest_independent_validation.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run 40 read-only out-of-sample tests
+        run: python railway/backtest_independent_validation.py
+      - name: Upload validation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xtra-independent-validation-results
+          path: independent-validation-results.json
+          if-no-files-found: ignore
+          retention-days: 14
