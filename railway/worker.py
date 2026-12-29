@@ -649,8 +649,12 @@ def trade_preflight(body):
     if not symbol.endswith("_USDT") or len(symbol)>40 or not symbol.replace("_","").isalnum():
         return {"ok":False,"error":"INVALID_MEXC_CONTRACT"}
     if side not in ("LONG","SHORT"): return {"ok":False,"error":"INVALID_SIDE"}
-    if body.get("margin") not in (25,25.0,"25") or body.get("leverage") not in (10,10.0,"10"):
-        return {"ok":False,"error":"FIRST_TEST_LIMIT_IS_25_USDT_10X"}
+    try:
+        margin=float(body.get("margin",0)); leverage=float(body.get("leverage",0))
+    except (TypeError,ValueError):
+        return {"ok":False,"error":"INVALID_MARGIN_OR_LEVERAGE"}
+    if not (0 < margin <= 50) or leverage != 10:
+        return {"ok":False,"error":"LIMIT_IS_MAX_50_USDT_AND_10X","max_margin_usdt":50,"allowed_leverage":10}
     if not os.environ.get("MEXC_ACCESS_KEY") or not os.environ.get("MEXC_SECRET_KEY"):
         return {"ok":False,"error":"MEXC_API_KEYS_MISSING"}
     try:
@@ -671,7 +675,7 @@ def trade_preflight(body):
         if side=="LONG" and not sl<px<tp: return {"ok":False,"error":"LONG_STOP_TARGET_DIRECTION_INVALID","reference_price":px}
         if side=="SHORT" and not tp<px<sl: return {"ok":False,"error":"SHORT_STOP_TARGET_DIRECTION_INVALID","reference_price":px}
         return {"ok":True,"orders_enabled":False,"order_sent":False,
-                "symbol":symbol,"side":side,"margin_usdt":25,"leverage":10,
+                "symbol":symbol,"side":side,"margin_usdt":margin,"leverage":leverage,
                 "open_type":"CROSS","position_mode":position_mode,"sizing":sizing,
                 "open_positions":len(positions),"open_tpsl_orders":len(stops or []),
                 "account_authenticated":True,"note":"Manual mode: read-only sizing preflight; open/close orders only in the MEXC app."}
