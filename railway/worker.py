@@ -374,6 +374,7 @@ DB_LOCK=threading.RLock()
 MAX_MARGIN_USDT=50.0
 MAX_LEVERAGE=10
 MAX_OPEN_POSITIONS=5
+MAX_DAILY_LOSS_USDT=30.0
 
 def configured_position_mode():
     """Require an explicitly verified account mode; never assume Hedge Mode."""
@@ -426,10 +427,44 @@ def init_trade_db():
             key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)""")
         con.execute("INSERT OR IGNORE INTO system_controls(key,value,updated_at) VALUES('live_orders_enabled','0',?)",
                     (datetime.now(timezone.utc).isoformat(),))
+        con.execute("""CREATE TABLE IF NOT EXISTS bot_daily_pnl(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            trade_intent_id TEXT NOT NULL UNIQUE,
+            pnl_usdt REAL NOT NULL,
+            trade_day_utc TEXT NOT NULL,
+            created_at TEXT NOT NULL)""")
+        con.execute("INSERT OR IGNORE INTO system_controls(key,value,updated_at) VALUES('daily_loss_limit_usdt','30',?)",
+                    (datetime.now(timezone.utc).isoformat(),))
         con.execute("""CREATE TABLE IF NOT EXISTS emergency_incidents(
             id TEXT PRIMARY KEY, intent_id TEXT NOT NULL, symbol TEXT NOT NULL,
             position_id TEXT NOT NULL, volume REAL NOT NULL, reason TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'OPEN', created_at TEXT NOT NULL)""")
+
+def bot_daily_loss_status():
+    """Daily realized PnL ledger for bot-created trades only; manual MEXC positions are excluded."""
+    day=datetime.now(timezone.utc).date().isoformat()
+    with DB_LOCK, db_connect() as con:
+        row=con.execute("SELECT COALESCE(SUM(pnl_usdt),0) AS pnl, COUNT(*) AS trades FROM bot_daily_pnl WHERE trade_day_utc=?",(day,)).fetchone()
+        pnl=float(row["pnl"] or 0)
+        limit=MAX_DAILY_LOSS_USDT
+        halted=pnl <= -limit
+        return {"ok":not halted,"trade_day_utc":day,"realized_pnl_usdt":round(pnl,8),
+                "daily_loss_limit_usdt":limit,"remaining_loss_budget_usdt":round(max(0,limit+pnl),8),
+                "halt_new_entries":halted,"source":"bot_trade_ledger_only"}
+
+def record_bot_realized_pnl(trade_intent_id,pnl_usdt):
+    """Persist one realized result for a bot-owned trade; idempotent by intent ID."""
+    trade_intent_id=str(trade_intent_id).strip()
+    pnl=float(pnl_usdt)
+    if not trade_intent_id or not math.isfinite(pnl):
+        raise ValueError("INVALID_BOT_REALIZED_PNL")
+    with DB_LOCK, db_connect() as con:
+        intent=con.execute("SELECT id,status FROM trade_intents WHERE id=?",(trade_intent_id,)).fetchone()
+        if not intent or intent["status"] not in ("PROTECTED","FAILED"):
+            raise ValueError("BOT_TRADE_INTENT_NOT_FOUND_OR_NOT_CLOSED")
+        con.execute("INSERT OR IGNORE INTO bot_daily_pnl(trade_intent_id,pnl_usdt,trade_day_utc,created_at) VALUES(?,?,?,?)",
+                    (trade_intent_id,pnl,datetime.now(timezone.utc).date().isoformat(),datetime.now(timezone.utc).isoformat()))
+    return bot_daily_loss_status()
 
 def create_trade_intent(symbol,side,idempotency_key,margin_usdt=25,leverage=10,stop_loss=None,take_profit=None):
     symbol=str(symbol).upper(); side=str(side).upper(); idem=str(idempotency_key).strip()
@@ -684,7 +719,10 @@ def validate_new_position_candidate(symbol, positions):
     return {"ok":True,"open_positions":len(active)}
 
 def trade_preflight(body):
-    """Validate a proposed manual trade; read-only checks only, no order submission."""
+    """Validate a proposed trade; read-only checks only, no order submission."""
+    daily=bot_daily_loss_status()
+    if not daily.get("ok"):
+        return {"ok":False,"error":"DAILY_LOSS_LIMIT_REACHED","daily_risk":daily}
     if not isinstance(body,dict): return {"ok":False,"error":"INVALID_BODY"}
     symbol=str(body.get("symbol","")).upper()
     side=str(body.get("side","")).upper()
@@ -861,6 +899,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
                 self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
             self.send_json({"ok":True,"incidents":list_emergency_incidents()}); return
+        if self.path=="/api/trade/risk":
+            if not app_authorized(self.headers):
+                self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
+            self.send_json({"ok":True,"daily_risk":bot_daily_loss_status(),"orders_enabled":False}); return
         if self.path=="/api/trade/intents":
             if not app_authorized(self.headers):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
