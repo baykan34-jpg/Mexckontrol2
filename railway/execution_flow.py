@@ -31,6 +31,7 @@ def execute_claimed_intent(
     mark_protected: Callable[..., Any],
     cancel_entry: Callable[..., Any] | None = None,
     on_unprotected: Callable[..., Any] | None = None,
+    mark_failed: Callable[..., Any] | None = None,
 ) -> dict:
     """Submit once, reconcile uncertain outcomes, and protect the full live position.
 
@@ -113,6 +114,11 @@ def execute_claimed_intent(
                 # Re-read the uniquely matched position after terminal order state.
                 position = find_position(intent["symbol"], intent["side"], order)
                 if not isinstance(position, dict) or float(position.get("holdVol") or 0) <= 0:
+                    # Terminal cancellation plus no open position is a resolved no-fill outcome.
+                    if exchange_state == 4 and mark_failed is not None:
+                        mark_failed(error_code="CANCELLED_WITH_NO_OPEN_POSITION")
+                        return {"ok": True, "status": "CANCELLED_NO_POSITION",
+                                "order_id": order_id, "retry_allowed": True}
                     return {"ok": False, "status": "POSITION_NOT_UNIQUELY_RECONCILED_AFTER_CANCEL",
                             "retry_allowed": False}
                 position_volume = float(position["holdVol"])
@@ -158,6 +164,7 @@ def reconcile_claimed_intent(
     mark_protected: Callable[..., Any],
     cancel_entry: Callable[..., Any] | None = None,
     on_unprotected: Callable[..., Any] | None = None,
+    mark_failed: Callable[..., Any] | None = None,
 ) -> dict:
     """Recover a previously submitted intent without ever submitting a second order."""
     required = ("id", "symbol", "side", "external_oid", "stop_loss", "take_profit")
@@ -211,6 +218,11 @@ def reconcile_claimed_intent(
                 order_id = str(order.get("orderId") or order.get("id") or order_id)
                 position = find_position(intent["symbol"], intent["side"], order)
                 if not isinstance(position, dict) or float(position.get("holdVol") or 0) <= 0:
+                    # Terminal cancellation plus no open position is a resolved no-fill outcome.
+                    if state == 4 and mark_failed is not None:
+                        mark_failed(error_code="CANCELLED_WITH_NO_OPEN_POSITION")
+                        return {"ok": True, "status": "CANCELLED_NO_POSITION",
+                                "order_id": order_id, "retry_allowed": True}
                     return {"ok": False, "status": "POSITION_NOT_RECONCILED_AFTER_RECOVERY_CANCEL",
                             "retry_allowed": False}
                 position_id = str(position["positionId"])
