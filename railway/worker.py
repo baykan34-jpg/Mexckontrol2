@@ -982,6 +982,66 @@ def mexc_connection_probe():
         code=msg if msg.startswith("MEXC_") else "MEXC_CONNECTION_FAILED"
         return {"configured":True,"authenticated":False,"orders_enabled":False,"error":code,"checked_at":datetime.now(timezone.utc).isoformat()}
 
+def execute_preflighted_trade_intent(intent_id):
+    """Explicitly confirmed execution entrypoint; guarded by two independent kill switches."""
+    if os.environ.get("XTRA_LIVE_TRADING","").strip() != "1":
+        return {"ok":False,"status":"LIVE_TRADING_ENV_DISABLED","order_sent":False}
+    if not get_live_order_switch():
+        return {"ok":False,"status":"DATABASE_LIVE_SWITCH_DISABLED","order_sent":False}
+    recovery=execution_recovery_gate()
+    if not recovery.get("ok"):
+        return {"ok":False,"status":"EXECUTION_RECOVERY_REQUIRED","recovery":recovery,"order_sent":False}
+    try:
+        mode=configured_position_mode()
+        positions=active_open_positions(mexc_private_get("/api/v1/private/position/open_positions") or [])
+        if len(positions)>=MAX_OPEN_POSITIONS:
+            return {"ok":False,"status":"MAX_OPEN_POSITIONS_REACHED","order_sent":False}
+        pnl=bot_daily_loss_status()
+        if not pnl.get("ok"):
+            return {"ok":False,"status":"DAILY_LOSS_LIMIT_OR_RECONCILIATION_HALT","risk":pnl,"order_sent":False}
+        with DB_LOCK, db_connect() as con:
+            row=con.execute("SELECT * FROM trade_intents WHERE id=?",(str(intent_id),)).fetchone()
+        if not row:
+            return {"ok":False,"status":"TRADE_INTENT_NOT_FOUND","order_sent":False}
+        intent=dict(row)
+        if intent.get("status")!="PREFLIGHTED":
+            return {"ok":False,"status":"INTENT_NOT_PREFLIGHTED","current_status":intent.get("status"),"order_sent":False}
+        if float(intent.get("margin_usdt") or 0)<=0 or float(intent["margin_usdt"])>MAX_MARGIN_USDT or int(intent.get("leverage") or 0)!=MAX_LEVERAGE:
+            return {"ok":False,"status":"RISK_LIMIT_INVALID","order_sent":False}
+        claim=claim_trade_intent_for_submission(intent_id)
+        if not claim.get("claimed"):
+            return {"ok":False,"status":"INTENT_CLAIM_FAILED","current_status":claim.get("status"),"order_sent":False}
+        intent=claim["intent"]
+        intent["position_mode"]=mode
+        from execution_flow import execute_claimed_intent
+        import live_execution
+        def mark_filled(*,order_id,position_id,entry_price):
+            return transition_trade_intent(intent["id"],"FILLED",order_id=order_id,position_id=position_id,entry_price=entry_price)
+        def mark_protected():
+            return transition_trade_intent(intent["id"],"PROTECTED")
+        def mark_failed(*,error_code):
+            return transition_trade_intent(intent["id"],"FAILED",error_code=error_code)
+        result=execute_claimed_intent(
+            intent,
+            calculate_volume=lambda symbol,margin,leverage:mexc_contract_sizing(symbol,margin,leverage),
+            submit_entry=lambda **kw:live_execution.submit_market_entry(**kw),
+            lookup_order=lambda symbol,oid:mexc_order_by_external_oid(symbol,oid),
+            find_position=find_position_for_fill,
+            place_tpsl=lambda **kw:live_execution.place_position_tpsl(**kw),
+            verify_tpsl=verify_position_tpsl,
+            mark_filled=mark_filled,
+            mark_protected=mark_protected,
+            cancel_entry=lambda symbol,oid:live_execution.cancel_order_by_external_oid(symbol,oid),
+            on_unprotected=lambda **kw:trigger_unprotected_position_alert(**kw),
+            mark_failed=mark_failed,
+        )
+        result["order_sent"]=bool(result.get("order_id"))
+        return result
+    except Exception as exc:
+        disable_live_orders("EXECUTION_ENTRYPOINT_ERROR")
+        return {"ok":False,"status":"EXECUTION_ENTRYPOINT_ERROR","error":str(exc)[:120],"order_sent":False}
+
+
 class Handler(BaseHTTPRequestHandler):
     def send_json(self,obj):
         body=json.dumps(obj,separators=(",",":"),allow_nan=False).encode()
@@ -993,6 +1053,24 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS"); self.send_header("Access-Control-Allow-Headers","Content-Type, X-XTRA-Confirm, X-XTRA-Token")
         self.end_headers()
     def do_POST(self):
+        if self.path == "/api/trade/execute":
+            if not app_authorized(self.headers):
+                self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED","order_sent":false}'); return
+            if self.headers.get("X-XTRA-Confirm","").strip() != "EXECUTE":
+                self.send_response(403); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"EXPLICIT_EXECUTION_CONFIRMATION_REQUIRED","order_sent":false}'); return
+            try:
+                length=int(self.headers.get("Content-Length","0"))
+                if length<2 or length>1024: raise ValueError("INVALID_BODY_SIZE")
+                body=json.loads(self.rfile.read(length).decode("utf-8"))
+                intent_id=str(body.get("intent_id") or "").strip()
+                if not intent_id: raise ValueError("INTENT_ID_REQUIRED")
+                self.send_json(execute_preflighted_trade_intent(intent_id))
+            except Exception as exc:
+                self.send_json({"ok":False,"error":str(exc)[:120],"order_sent":False})
+            return
+
         if self.path == "/api/backtest/batch":
             if not app_authorized(self.headers):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
