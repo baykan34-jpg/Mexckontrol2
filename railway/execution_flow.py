@@ -27,6 +27,7 @@ def execute_claimed_intent(
     find_position: Callable[..., dict | None],
     place_tpsl: Callable[..., Any],
     verify_tpsl: Callable[..., dict],
+    cancel_entry: Callable[..., Any] | None = None,
     mark_filled: Callable[..., Any],
     mark_protected: Callable[..., Any],
     on_unprotected: Callable[..., Any] | None = None,
@@ -87,16 +88,42 @@ def execute_claimed_intent(
         mark_filled(order_id=order_id, position_id=str(position["positionId"]),
                     entry_price=float(position.get("holdAvgPrice") or avg_price))
         if exchange_state == 2:
-            # The unfilled remainder can still increase exposure after this
-            # snapshot, making a full-volume TP/SL immediately stale. Halt and
-            # escalate; do not mark protected or place protection for a partial.
-            emergency = _handle_unprotected(
-                on_unprotected, intent, position, "PARTIAL_ORDER_REMAINDER_STILL_OPEN"
-            )
-            return {"ok": False, "status": "PARTIAL_ORDER_REMAINDER_STILL_OPEN",
-                    "order_id": order_id, "position_id": str(position["positionId"]),
-                    "volume": position_volume, "emergency_action": emergency,
-                    "retry_allowed": False}
+            # Cancel only this persisted externalOid, then re-query the exchange.
+            # A cancel acknowledgement is not proof that the order is terminal.
+            if cancel_entry is None:
+                emergency = _handle_unprotected(
+                    on_unprotected, intent, position, "PARTIAL_ORDER_CANCEL_HANDLER_MISSING"
+                )
+                return {"ok": False, "status": "PARTIAL_ORDER_CANCEL_HANDLER_MISSING",
+                        "order_id": order_id, "position_id": str(position["positionId"]),
+                        "volume": position_volume, "emergency_action": emergency,
+                        "retry_allowed": False}
+            try:
+                cancel_entry(intent["symbol"], intent["external_oid"])
+                order = lookup_order(intent["symbol"], intent["external_oid"])
+                if not isinstance(order, dict) or int(order.get("state", 0)) not in (3, 4):
+                    emergency = _handle_unprotected(
+                        on_unprotected, intent, position, "PARTIAL_ORDER_CANCEL_NOT_VERIFIED"
+                    )
+                    return {"ok": False, "status": "PARTIAL_ORDER_CANCEL_NOT_VERIFIED",
+                            "order_id": order_id, "position_id": str(position["positionId"]),
+                            "volume": position_volume, "emergency_action": emergency,
+                            "retry_allowed": False}
+                exchange_state = int(order["state"])
+                # Re-read the uniquely matched position after terminal order state.
+                position = find_position(intent["symbol"], intent["side"], order)
+                if not isinstance(position, dict) or float(position.get("holdVol") or 0) <= 0:
+                    return {"ok": False, "status": "POSITION_NOT_UNIQUELY_RECONCILED_AFTER_CANCEL",
+                            "retry_allowed": False}
+                position_volume = float(position["holdVol"])
+                order_id = str(order.get("orderId") or order.get("id") or order_id)
+            except Exception as exc:
+                emergency = _handle_unprotected(
+                    on_unprotected, intent, position, "PARTIAL_ORDER_CANCEL_ERROR"
+                )
+                return {"ok": False, "status": "PARTIAL_ORDER_CANCEL_ERROR",
+                        "error": str(exc)[:120], "emergency_action": emergency,
+                        "retry_allowed": False}
         try:
             place_tpsl(position_id=int(position["positionId"]), volume=position_volume,
                        stop_loss=float(intent["stop_loss"]), take_profit=float(intent["take_profit"]))
