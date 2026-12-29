@@ -5,6 +5,7 @@ on:
       - backtest-multi-period-validation
     paths:
       - .github/workflows/xtra-multi-period-validation.yml
+      - railway/backtest_multi_period.py
   workflow_dispatch:
 permissions:
   contents: read
