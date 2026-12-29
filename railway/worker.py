@@ -213,6 +213,37 @@ def set_scanning_enabled(enabled):
                 "positions_untouched":True,"tpsl_untouched":True}
 
 
+def monitor_mexc_positions_cloud():
+    """Read-only cloud monitor: detect live MEXC positions without verified position-level TP/SL."""
+    if not os.environ.get("MEXC_ACCESS_KEY") or not os.environ.get("MEXC_SECRET_KEY"):
+        return {"checked":0,"alerts":0,"status":"MEXC_API_KEYS_MISSING"}
+    try:
+        positions=active_open_positions(mexc_private_get("/api/v1/private/position/open_positions") or [])
+        stops=mexc_private_get("/api/v1/private/stoporder/open_orders") or []
+    except Exception as exc:
+        print("[position-monitor] read failed: "+str(exc)[:120],flush=True)
+        return {"checked":0,"alerts":0,"status":"READ_FAILED"}
+    alerts=0
+    now=datetime.now(timezone.utc).isoformat()
+    for position in positions:
+        assessment=assess_position_tpsl(position,stops)
+        if assessment.get("verified"): continue
+        pid=str(position.get("positionId") or "")
+        symbol=str(position.get("symbol") or "").upper()
+        try: volume=float(position.get("holdVol") or 0)
+        except (TypeError,ValueError): volume=0
+        if not pid or not symbol.endswith("_USDT") or volume<=0: continue
+        with DB_LOCK, db_connect() as con:
+            existing=con.execute("SELECT id FROM emergency_incidents WHERE position_id=? AND status='OPEN' LIMIT 1",(pid,)).fetchone()
+            if existing: continue
+            con.execute("INSERT INTO emergency_incidents(id,intent_id,symbol,position_id,volume,reason,status,created_at) VALUES(?,?,?,?,?,?,'OPEN',?)",
+                (str(uuid.uuid4()),"cloud-monitor",symbol,pid,volume,"CLOUD_MONITOR_"+str(assessment.get("status") or "TP_SL_NOT_VERIFIED"),now))
+        disable_live_orders("UNPROTECTED_POSITION:"+symbol+":"+pid)
+        alerts+=1
+        print("[position-monitor] ALERT "+symbol+" position="+pid+" status="+str(assessment.get("status")),flush=True)
+    return {"checked":len(positions),"alerts":alerts,"status":"OK"}
+
+
 def scan_loop():
     while True:
         with LOCK:
@@ -241,6 +272,13 @@ def scan_loop():
                     STATE["last_error"]="; ".join(errors)
                     STATE["scan_progress"]={"exchange":name.upper(),"done":0,"total":0,"failed":1}
                 print("[scanner] "+message,flush=True)
+        try:
+            monitor_result=monitor_mexc_positions_cloud()
+            STATE["position_monitor"]=monitor_result
+            print("[position-monitor] checked="+str(monitor_result.get("checked",0))+" alerts="+str(monitor_result.get("alerts",0))+" status="+str(monitor_result.get("status")),flush=True)
+        except Exception as exc:
+            STATE["position_monitor"]={"checked":0,"alerts":0,"status":"ERROR"}
+            print("[position-monitor] error: "+str(exc)[:160],flush=True)
         with LOCK:
             STATE["last_scan"]=datetime.now(timezone.utc).isoformat()
             STATE["last_error"]="; ".join(errors) if errors else None
