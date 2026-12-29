@@ -348,6 +348,29 @@ class TradeSafetyTests(unittest.TestCase):
         api.assert_not_called()
         self.assertEqual(result["total_pnl_usdt"],0.0)
 
+    def test_manual_positions_are_excluded_from_bot_position_limits(self):
+        self._bot_position("501", "BTC_USDT")
+        rows=[
+            {"positionId":"501","symbol":"BTC_USDT","state":1,"holdVol":1},
+            {"positionId":"manual-1","symbol":"ETH_USDT","state":1,"holdVol":1},
+            {"positionId":"manual-2","symbol":"SOL_USDT","state":1,"holdVol":1},
+            {"positionId":"manual-3","symbol":"XRP_USDT","state":1,"holdVol":1},
+            {"positionId":"manual-4","symbol":"ADA_USDT","state":1,"holdVol":1},
+        ]
+        owned=worker.bot_owned_open_positions(rows)
+        self.assertEqual([p["positionId"] for p in owned],["501"])
+        result=worker.validate_new_position_candidate("ETH_USDT",owned)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["open_positions"],1)
+
+    def test_tpsl_query_uses_documented_unfinished_order_endpoint(self):
+        position={"positionId":501,"symbol":"BTC_USDT","positionType":1,"holdVol":1}
+        with mock.patch.object(worker,"mexc_private_get",return_value=[]) as api:
+            result=worker.verify_position_tpsl(position,90,110)
+        self.assertFalse(result["verified"])
+        api.assert_called_once_with("/api/v1/private/stoporder/list/orders",
+                                    {"symbol":"BTC_USDT","is_finished":0,"page_num":1,"page_size":100})
+
 
 if __name__ == "__main__":
     unittest.main()
