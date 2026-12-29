@@ -102,7 +102,8 @@ def scan_mexc():
                 print("[scanner] MEXC progress "+str(done)+"/"+str(len(rows))+" failed="+str(failed),flush=True)
     results.sort(key=lambda x:x["score"],reverse=True)
     longs=[x for x in results if x["side"]=="LONG"]; shorts=[x for x in results if x["side"]=="SHORT"]
-    update_signal_tracking("mexc",rows,results)\n    update_signal_tracking("binance",rows,results)\n    return {"scanned":len(rows)-failed,"contracts_total":len(rows),"failed":failed,"signals":len(longs)+len(shorts),"longs":longs,"shorts":shorts,"all":results}
+    update_signal_tracking("mexc",rows,results)
+    return {"scanned":len(rows)-failed,"contracts_total":len(rows),"failed":failed,"signals":len(longs)+len(shorts),"longs":longs,"shorts":shorts,"all":results}
 
 def scan_binance():
     set_scan_progress("Binance",0,0,0)
@@ -134,6 +135,7 @@ def scan_binance():
                 print("[scanner] Binance progress "+str(done)+"/"+str(len(rows))+" failed="+str(failed),flush=True)
     results.sort(key=lambda x:x["score"],reverse=True)
     longs=[x for x in results if x["side"]=="LONG"]; shorts=[x for x in results if x["side"]=="SHORT"]
+    update_signal_tracking("binance",rows,results)
     return {"scanned":len(rows)-failed,"contracts_total":len(rows),"failed":failed,"signals":len(longs)+len(shorts),"longs":longs,"shorts":shorts,"all":results}
 
 def update_signal_tracking(exchange, ticker_rows, signals):
@@ -748,7 +750,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/status","/api/status"):
             with LOCK: data=dict(STATE); data["orders_enabled"]=False
             self.send_json(data); return
-        if self.path=="/api/signals/tracker":\n            self.send_json({"ok":True,"items":list_signal_tracking(100),"orders_enabled":False}); return\n        if self.path in ("/api/signals","/signals"):
+        if self.path=="/api/signals/tracker":
+            self.send_json({"ok":True,"items":list_signal_tracking(100),"orders_enabled":False}); return
+        if self.path in ("/api/signals","/signals"):
             with LOCK: data={"last_scan":STATE["last_scan"],"last_error":STATE["last_error"],"exchanges":STATE["exchanges"],"scanning":STATE["scanning"],"scanning_enabled":STATE["scanning_enabled"],"scan_progress":dict(STATE.get("scan_progress") or {}),"orders_enabled":False}
             self.send_json(data); return
         self.send_response(404); self.end_headers()
