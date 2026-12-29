@@ -125,7 +125,7 @@ jobs:
           if not p.exists():
               raise SystemExit("Android app Gradle file not found")
           s = p.read_text()
-          m = re.search(r'(?m)^\\s*versionCode\\s*(?:=\\s*)?(\\d+)', s)
+          m = re.search(r'(?m)^\s*versionCode\s*(?:=\s*)?(\d+)', s)
           if not m:
               raise SystemExit("versionCode declaration not found; refusing to guess app identity")
           current = int(m.group(1))
