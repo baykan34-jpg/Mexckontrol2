@@ -1,7 +1,8 @@
 """Fail-closed orchestration for one already-claimed XTRA trade intent.
 
-All exchange operations are injected so the flow can be tested without live
-credentials or orders. This module is not wired to production HTTP routes.
+The production worker calls this flow only behind independent environment and
+database live-order switches plus an explicit authenticated execution request.
+Exchange operations remain injectable for deterministic tests.
 """
 from typing import Callable, Any
 
