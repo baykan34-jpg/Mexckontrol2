@@ -414,6 +414,26 @@ class TradeSafetyTests(unittest.TestCase):
         lookup.assert_called_once_with("BTC_USDT",row["external_oid"])
         post.assert_not_called()
 
+    def test_reconcile_partial_fill_halts_entries_without_claiming_protection(self):
+        row,_=worker.create_trade_intent("ADA_USDT","LONG","recovery-partial-001",
+                                         stop_loss=0.9,take_profit=1.1)
+        worker.transition_trade_intent(row["id"],"PREFLIGHTED")
+        worker.claim_trade_intent_for_submission(row["id"])
+        order={"externalOid":row["external_oid"],"state":2,"dealVol":3,
+               "dealAvgPrice":1.0,"orderId":"ord-partial","positionId":"pos-partial"}
+        position={"positionId":"pos-partial","symbol":"ADA_USDT","positionType":1,
+                  "state":1,"holdVol":3,"holdAvgPrice":1.0}
+        with (mock.patch.object(worker,"mexc_order_by_external_oid",return_value=order),
+              mock.patch.object(worker,"find_position_for_fill",return_value=position) as find,
+              mock.patch.object(worker,"verify_position_tpsl") as verify):
+            result=worker.reconcile_trade_intent(row["id"])
+        self.assertEqual(result["error"],"PARTIAL_ORDER_REMAINDER_STILL_OPEN")
+        self.assertFalse(result["retry_order"])
+        self.assertFalse(worker.get_live_order_switch())
+        self.assertEqual(worker.list_emergency_incidents()[-1]["position_id"],"pos-partial")
+        verify.assert_not_called()
+        self.assertEqual(worker.unresolved_execution_intents()[0]["status"],"FILLED")
+
     def test_reconcile_fill_requires_exact_position_and_protection(self):
         row,_=worker.create_trade_intent("ETH_USDT","LONG","recovery-filled-001",
                                          stop_loss=90,take_profit=110)
