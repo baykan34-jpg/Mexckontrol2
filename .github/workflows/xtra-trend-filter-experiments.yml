@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/xtra-trend-filter-experiments.yml
       - railway/backtest_trend_filters.py
+      - railway/backtest_trend_filters.py
   workflow_dispatch:
 permissions:
   contents: read
