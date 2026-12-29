@@ -61,8 +61,13 @@ class LiveExecutionTests(unittest.TestCase):
             path, payload = post.call_args.args
             self.assertEqual(path, "/api/v1/private/stoporder/place")
             self.assertEqual(payload["positionId"], 99)
-            self.assertEqual(payload["volType"], 2)
             self.assertEqual(payload["vol"], "4")
+            self.assertEqual(payload["lossTrend"], 2)
+            self.assertEqual(payload["profitTrend"], 2)
+            self.assertEqual(payload["priceProtect"], 1)
+            self.assertNotIn("volType", payload)
+            self.assertNotIn("takeProfitType", payload)
+            self.assertNotIn("takeProfitOrderPrice", payload)
             self.assertEqual(payload["stopLossPrice"], "90")
             self.assertEqual(payload["takeProfitPrice"], "120")
 
