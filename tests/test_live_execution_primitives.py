@@ -124,10 +124,6 @@ class LiveExecutionTests(unittest.TestCase):
             post.assert_called_once()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_cancel_exact_external_oid_requires_live_switch_and_confirms_response(self):
         with patch.dict(os.environ, {"XTRA_LIVE_TRADING": "0"}), \
              patch.object(live, "_signed_post") as post:
@@ -158,3 +154,8 @@ if __name__ == "__main__":
             with self.assertRaisesRegex(live.MexcExecutionError, "INVALID_ORDER_CANCEL"):
                 live.cancel_order_by_external_oid("BTC/USDT", "bad-id")
             post.assert_not_called()
+
+
+
+if __name__ == "__main__":
+    unittest.main()
