@@ -766,7 +766,8 @@ def bot_owned_open_positions(positions):
     """Return only open MEXC positions whose IDs are recorded by this bot."""
     active=active_open_positions(positions)
     with DB_LOCK, db_connect() as con:
-        rows=con.execute("SELECT DISTINCT position_id FROM trade_intents WHERE position_id IS NOT NULL AND position_id!='' ").fetchall()
+        # Only verified fills belong to the bot; stale intents must not claim manual positions.
+        rows=con.execute("SELECT DISTINCT position_id FROM trade_intents WHERE position_id IS NOT NULL AND position_id!='' AND status IN ('FILLED','PROTECTED')").fetchall()
     owned={str(row["position_id"]) for row in rows}
     return [p for p in active if str(p.get("positionId") or "") in owned]
 
