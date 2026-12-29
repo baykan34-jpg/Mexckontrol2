@@ -15,6 +15,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Extract base Android project
         run: unzip -o MEXC_KONTROL_V3_Kaynak.zip -d .
+      - name: Inspect Android app sources
+        run: |
+          find app/src/main -type f | sort
+          echo '--- Android source snippets ---'
+          grep -R -n -E 'WebView|loadUrl|package ' app/src/main --include='*.java' --include='*.kt' | head -100 || true
       - name: Apply XTRA TRADE PRO dashboard
         run: |
           mkdir -p app/src/main/assets
