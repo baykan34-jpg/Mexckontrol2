@@ -96,7 +96,35 @@ jobs:
           public class XtraEmergencyReceiver extends BroadcastReceiver {
             public void onReceive(Context c,Intent i){if(Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())){XtraEmergencyScheduler.schedule(c);return;} final PendingResult pending=goAsync(); new Thread(()->{try{poll(c);}finally{pending.finish();}}).start();}
             static boolean show(Context c,String title,String body,int id){XtraNotifications.ensureChannel(c);if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,"xtra_emergency"):new Notification.Builder(c);b.setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setAutoCancel(true);((NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(id,b.build());return true;}
-            static void poll(Context c){ /* Manual MEXC positions are intentionally ignored by the app. */ }
+            static void poll(Context c){
+              SharedPreferences prefs=c.getSharedPreferences("xtra_native",0);
+              String token=prefs.getString("token","");
+              if(token==null||token.trim().length()<32)return;
+              HttpURLConnection conn=null;
+              try{
+                conn=(HttpURLConnection)new URL("https://xtra-trade-pro-worker-production.up.railway.app/api/emergency/incidents").openConnection();
+                conn.setRequestMethod("GET");conn.setConnectTimeout(10000);conn.setReadTimeout(12000);
+                conn.setRequestProperty("Accept","application/json");conn.setRequestProperty("X-XTRA-Token",token);
+                int code=conn.getResponseCode();
+                if(code!=200)return;
+                InputStream in=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream();
+                byte[] buf=new byte[4096];int n;while((n=in.read(buf))>0){out.write(buf,0,n);if(out.size()>262144)return;}in.close();
+                JSONObject root=new JSONObject(out.toString("UTF-8"));
+                if(!root.optBoolean("ok",false))return;
+                JSONArray incidents=root.optJSONArray("incidents");if(incidents==null)return;
+                SharedPreferences seen=c.getSharedPreferences("xtra_incident_seen",0);
+                for(int x=0;x<incidents.length();x++){
+                  JSONObject item=incidents.optJSONObject(x);if(item==null||!"OPEN".equalsIgnoreCase(item.optString("status")))continue;
+                  String id=item.optString("id","");if(id.length()<8||seen.getBoolean(id,false))continue;
+                  String symbol=item.optString("symbol","Bilinmeyen sözleşme");
+                  String reason=item.optString("reason","TP/SL koruması doğrulanamadı");
+                  String position=item.optString("position_id","");
+                  String body=symbol+" · Pozisyon "+position+" · "+reason;
+                  int notificationId=(id.hashCode()&0x7fffffff);if(notificationId==0)notificationId=7711;
+                  if(show(c,"XTRA TRADE PRO · ACİL DURUM",body,notificationId))seen.edit().putBoolean(id,true).apply();
+                }
+              }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();}
+            }
           }
           '''.replace("PACKAGE",package),encoding="utf-8")
           receiver=ET.Element("receiver");receiver.set(ns+"name",".XtraEmergencyReceiver");receiver.set(ns+"enabled","true");receiver.set(ns+"exported","false")
