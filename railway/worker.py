@@ -452,8 +452,11 @@ def bot_daily_loss_status():
     unrealized=0.0
     synced=0
     with DB_LOCK, db_connect() as con:
-        intents=con.execute("SELECT id,position_id,status,symbol FROM trade_intents WHERE position_id IS NOT NULL AND position_id!=''").fetchall()
+        intents=con.execute("SELECT id,position_id,status,symbol FROM trade_intents WHERE position_id IS NOT NULL AND position_id!='' AND status IN ('FILLED','PROTECTED')").fetchall()
         known={str(x["position_id"]):dict(x) for x in intents}
+        if len(known) != len(intents):
+            return {"ok":False,"error":"BOT_POSITION_ID_COLLISION","daily_loss_limit_usdt":MAX_DAILY_LOSS_USDT,
+                    "halt_new_entries":True,"source":"bot_position_ids_only"}
     if known:
         try:
             history_rows=[]
@@ -478,14 +481,20 @@ def bot_daily_loss_status():
                 if not page_rows:
                     break
                 page_num+=1
+            seen_realized={}
             for item in history_rows:
-                if not isinstance(item,dict): continue
+                if not isinstance(item,dict): raise RuntimeError("MEXC_HISTORY_ROW_INVALID")
                 pid=str(item.get("positionId") or "")
                 if pid not in known: continue
                 raw=item.get("realised")
                 if raw is None: raise RuntimeError("MEXC_REALIZED_PNL_MISSING")
                 value=float(raw)
                 if not math.isfinite(value): raise RuntimeError("MEXC_REALIZED_PNL_INVALID")
+                if pid in seen_realized:
+                    if abs(seen_realized[pid]-value)>1e-10:
+                        raise RuntimeError("MEXC_DUPLICATE_POSITION_PNL_CONFLICT")
+                    continue
+                seen_realized[pid]=value
                 with DB_LOCK, db_connect() as con:
                     con.execute("INSERT INTO bot_daily_pnl(trade_intent_id,pnl_usdt,trade_day_utc,created_at) VALUES(?,?,?,?) ON CONFLICT(trade_intent_id) DO UPDATE SET pnl_usdt=excluded.pnl_usdt,trade_day_utc=excluded.trade_day_utc",
                         (known[pid]["id"],value,day,datetime.now(timezone.utc).isoformat()))
