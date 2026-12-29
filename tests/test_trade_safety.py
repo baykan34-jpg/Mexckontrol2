@@ -301,10 +301,6 @@ class TradeSafetyTests(unittest.TestCase):
         self.assertEqual(result["all"][0]["side"], "NEUTRAL")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def _bot_position(self, pid, symbol="BTC_USDT"):
         row, _ = worker.create_trade_intent(symbol, "LONG", "daily-loss-key-"+str(pid))
         worker.transition_trade_intent(row["id"], "PREFLIGHTED")
@@ -351,3 +347,7 @@ if __name__ == "__main__":
             result=worker.bot_daily_loss_status()
         api.assert_not_called()
         self.assertEqual(result["total_pnl_usdt"],0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
