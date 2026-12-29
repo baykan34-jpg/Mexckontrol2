@@ -246,5 +246,42 @@ class ExecutionFlowTests(unittest.TestCase):
         self.sizing.assert_not_called()
 
 
+    def test_partial_order_cancelled_with_no_position_marks_intent_failed(self):
+        partial = dict(self.order, state=2, dealVol=0.004)
+        cancelled = dict(self.order, state=4, dealVol=0.004)
+        self.lookup.side_effect = [partial, cancelled]
+        self.find.side_effect = [self.position, None]
+        cancel = Mock(return_value={"cancel_requested": True})
+        failed = Mock()
+        result = flow.execute_claimed_intent(
+            self.intent, calculate_volume=self.sizing, submit_entry=self.submit,
+            lookup_order=self.lookup, find_position=self.find, place_tpsl=self.place,
+            verify_tpsl=self.verify, cancel_entry=cancel, mark_filled=self.filled,
+            mark_protected=self.protected, mark_failed=failed,
+        )
+        self.assertEqual(result["status"], "CANCELLED_NO_POSITION")
+        failed.assert_called_once_with(error_code="CANCELLED_WITH_NO_OPEN_POSITION")
+        self.place.assert_not_called()
+        self.protected.assert_not_called()
+
+    def test_recovery_cancelled_with_no_position_marks_intent_failed(self):
+        partial = dict(self.order, state=2, dealVol=0.004)
+        cancelled = dict(self.order, state=4, dealVol=0.004)
+        self.lookup.side_effect = [partial, cancelled]
+        self.find.side_effect = [self.position, None]
+        cancel = Mock(return_value={"cancel_requested": True})
+        failed = Mock()
+        result = flow.reconcile_claimed_intent(
+            self.intent, lookup_order=self.lookup, find_position=self.find,
+            place_tpsl=self.place, verify_tpsl=self.verify,
+            mark_filled=self.filled, mark_protected=self.protected,
+            cancel_entry=cancel, mark_failed=failed,
+        )
+        self.assertEqual(result["status"], "CANCELLED_NO_POSITION")
+        failed.assert_called_once_with(error_code="CANCELLED_WITH_NO_OPEN_POSITION")
+        self.place.assert_not_called()
+        self.protected.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
