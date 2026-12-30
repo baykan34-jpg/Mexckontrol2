@@ -690,28 +690,15 @@ async function loadFlowCoins(){
 }
 document.addEventListener('DOMContentLoaded',()=>{loadFlowCoins();setInterval(loadFlowCoins,300000);});
 
-/* Compact bottom-navigation views: keep the app to one focused screen. */
+/* Stable Android WebView navigation: scroll to sections; never hide main DOM children. */
 function goSection(id){
- const main=document.querySelector('main.wrap');
- const starts={market:'market',signals:'signals-heading',trade:'paper-trade',portfolio:'portfolio',settings:'settings'};
- const order=['market','signals','trade','portfolio','settings'];
- const key=id==='live-trade'?'trade':id==='paper-trade'?'trade':id==='signals-heading'?'signals':id==='cloudPanel'?'market':id;
- const active=starts[key]?key:'market';
- if(main){
-  const children=Array.from(main.children);
-  const startId=starts[active],start=children.findIndex(el=>el.id===startId);
-  const nextKey=order[order.indexOf(active)+1],endId=nextKey?starts[nextKey]:null;
-  const end=endId?children.findIndex(el=>el.id===endId):children.length;
-  children.forEach((el,i)=>{el.classList.toggle('view-hidden',i<start||i>=end);});
-  main.classList.add('compact-view');
- }
- document.querySelectorAll('.bottom-nav button').forEach((b,i)=>b.classList.toggle('active',i===({market:0,signals:1,portfolio:2,trade:3,settings:4}[active])));
- window.scrollTo({top:0,behavior:'smooth'});
- if(active==='settings')refreshSettingsStatus();
- if(active==='portfolio'&&typeof loadMexcPositions==='function')loadMexcPositions();
+ const targetId=id==='signals'?'signals-heading':id==='live-trade'?'paper-trade':id;
+ const el=document.getElementById(targetId);
+ if(el)el.scrollIntoView({behavior:'smooth',block:'start'});
+ const map={market:0,signals:1,'signals-heading':1,portfolio:2,'live-trade':3,'paper-trade':3,settings:4,cloudPanel:4};
+ document.querySelectorAll('.bottom-nav button').forEach((b,i)=>b.classList.toggle('active',i===map[id]));
+ if(id==='settings')refreshSettingsStatus();
+ if(id==='portfolio'&&typeof loadMexcPositions==='function')loadMexcPositions();
 }
 document.addEventListener('DOMContentLoaded',()=>goSection('market'));
-
-
-/* Safe fallback: keep the original DOM order so WebView always renders all panels. */
 </script></body></html>
