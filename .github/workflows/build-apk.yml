@@ -135,21 +135,33 @@ jobs:
                 while((n=in.read(buf))>0){out.write(buf,0,n);if(out.size()>262144)return;}in.close();
                 JSONObject root=new JSONObject(out.toString("UTF-8"));if(!root.optBoolean("ok",false))return;
                 JSONArray items=root.optJSONArray("items");if(items==null)return;
-                SharedPreferences seen=c.getSharedPreferences("xtra_signal_seen",0);
-                boolean baseline=seen.getBoolean("baseline_loaded",false);
+                SharedPreferences seen=c.getSharedPreferences("xtra_signal_seen_v2",0);
+                if(items.length()==0)return;
+                boolean baseline=seen.getBoolean("baseline_loaded_v2",false);
                 SharedPreferences.Editor edit=seen.edit();
+                JSONObject best=null;int bestScore=-1;java.util.ArrayList<String> freshIds=new java.util.ArrayList<>();
                 for(int x=0;x<items.length();x++){
                   JSONObject item=items.optJSONObject(x);if(item==null)continue;
                   String id=item.optString("id","");String side=item.optString("side","").toUpperCase();
-                  if(id.length()<8||!("LONG".equals(side)||"SHORT".equals(side))||seen.getBoolean(id,false))continue;
+                  if(id.length()<8||!("LONG".equals(side)||"SHORT".equals(side)))continue;
+                  if(seen.getBoolean(id,false))continue;
+                  freshIds.add(id);
                   if(baseline){
-                    String symbol=item.optString("symbol","Bilinmeyen parite").replace("_","/");
-                    String body=symbol+" · "+side+" · Güç "+item.optInt("score",0)+"/100";
-                    int notificationId=(id.hashCode()&0x7fffffff);if(notificationId==0)notificationId=7712;
-                    if(show(c,"XTRA TRADE PRO · YENİ SİNYAL",body,notificationId))edit.putBoolean(id,true);
-                  }else edit.putBoolean(id,true);
+                    long first=0;try{first=java.time.Instant.parse(item.optString("first_seen","")).toEpochMilli();}catch(Exception ignored){}
+                    long age=System.currentTimeMillis()-first;
+                    int score=item.optInt("score",0);
+                    if(first>0&&age>=0&&age<=20L*60L*1000L&&score>bestScore){best=item;bestScore=score;}
+                  }
                 }
-                edit.putBoolean("baseline_loaded",true).apply();
+                if(!baseline){for(int x=0;x<items.length();x++){JSONObject item=items.optJSONObject(x);if(item!=null){String id=item.optString("id","");if(id.length()>=8)edit.putBoolean(id,true);}}edit.putBoolean("baseline_loaded_v2",true).apply();return;}
+                for(String id:freshIds)edit.putBoolean(id,true);
+                if(best!=null){
+                  String id=best.optString("id","");String symbol=best.optString("symbol","Bilinmeyen parite").replace("_","/");
+                  String side=best.optString("side","").toUpperCase();String body=symbol+" · "+side+" · Güç "+best.optInt("score",0)+"/100";
+                  int notificationId=(id.hashCode()&0x7fffffff);if(notificationId==0)notificationId=7712;
+                  show(c,"XTRA TRADE PRO · YENİ SİNYAL",body,notificationId);
+                }
+                edit.putBoolean("baseline_loaded_v2",true).apply();
               }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();}
             }
           }
