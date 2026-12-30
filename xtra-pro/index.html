@@ -124,6 +124,71 @@ canvas{background:linear-gradient(180deg,#0a1620,#08111a);border:1px solid #1d34
 #settings{margin-top:20px}
 @media(min-width:600px){.wrap{padding:22px 20px 32px}.market{gap:14px}.quote{padding:19px}.stats{gap:12px}}
 
+
+/* XTRA PRO — editorial trading desk visual system */
+:root{color-scheme:dark;--bg:#070b10;--panel:#0d151d;--panel2:#111e28;--line:#22323d;--muted:#8799a6;--text:#edf5f3;--green:#46e6b0;--red:#ff7182;--blue:#83b9ef;--gold:#eac77a}
+*{box-sizing:border-box}
+html{background:var(--bg);scroll-behavior:smooth}
+body{margin:0;padding:0 0 calc(86px + env(safe-area-inset-bottom));font-family:Inter,"SF Pro Display",Roboto,system-ui,sans-serif;font-size:13px;line-height:1.48;letter-spacing:.005em;color:var(--text);background:radial-gradient(ellipse 115% 40% at 50% -10%,#173c35 0%,#0b1c1d 38%,transparent 72%),linear-gradient(180deg,#080e13,#060a0f 60%,#080d12)}
+header{position:sticky;top:0;z-index:30;padding:calc(13px + env(safe-area-inset-top)) 17px 13px;background:rgba(7,13,17,.88);border-bottom:1px solid #29423c;backdrop-filter:blur(22px);box-shadow:0 8px 30px #0005}
+.top{align-items:center}
+.brand{font-size:20px;font-weight:850;letter-spacing:2.2px;line-height:1.1}
+.brand b{color:var(--green)}
+.sub{margin-top:7px;font-size:9px;font-weight:650;letter-spacing:1.7px;color:#829a92}
+.live{display:inline-flex;align-items:center;gap:6px;padding:8px 11px;border-radius:99px;background:#0d2924;border:1px solid #23634f;color:#6df0bf;font-size:9px;font-weight:850;letter-spacing:.7px;box-shadow:0 0 24px #2fe5a511}
+.wrap{width:100%;max-width:720px;margin:0 auto;padding:17px 15px 30px}
+.market{gap:10px}
+.quote{position:relative;isolation:isolate;overflow:hidden;min-height:135px;padding:16px 15px;border-radius:19px;background:linear-gradient(145deg,rgba(22,42,43,.96),rgba(11,20,26,.98) 72%);border:1px solid #2b5147;box-shadow:0 12px 28px #0004,inset 0 1px #ffffff09}
+.quote:before{content:"";position:absolute;z-index:-1;right:-44px;top:-50px;width:135px;height:135px;border:1px solid #55dcb21c;border-radius:50%;box-shadow:0 0 0 15px #55dcb20a,0 0 0 32px #55dcb207}
+.qhead{font-size:9px;font-weight:800;letter-spacing:1.15px;color:#93aaa2}
+.price{margin:13px 0 5px;font-size:clamp(21px,6vw,27px);font-weight:820;letter-spacing:-.9px;font-variant-numeric:tabular-nums}
+.change{font-size:11px;font-weight:750;color:var(--green);font-variant-numeric:tabular-nums}
+.section{display:flex;flex-wrap:wrap;gap:7px;align-items:center;justify-content:space-between;margin:23px 2px 11px;scroll-margin-top:92px}
+.section h2{margin:0;font-size:15px;font-weight:820;letter-spacing:-.15px}
+.hint{font-size:10px;color:#81958f}
+.stats{gap:9px}
+.stat{position:relative;overflow:hidden;min-height:88px;padding:13px 11px;border-radius:16px;background:linear-gradient(150deg,#142722,#0c1718);border:1px solid #29483f;box-shadow:0 8px 24px #0003}
+.stat:after{content:"";position:absolute;right:-19px;bottom:-30px;width:72px;height:72px;border:1px solid #ffffff0a;border-radius:50%;box-shadow:0 0 0 12px #ffffff05}
+.stat strong{font-size:24px;font-weight:850;letter-spacing:-.8px;font-variant-numeric:tabular-nums}
+.stat span{display:block;margin-top:5px;font-size:9px;font-weight:650;letter-spacing:.3px;color:#9aafa6}
+.card,.detail{padding:16px;border-radius:19px;background:linear-gradient(145deg,#111f22,#0b1319);border:1px solid #263e3b;box-shadow:0 12px 30px #0003}
+.rowitem{padding:13px 14px;border-radius:15px;background:linear-gradient(110deg,#122322,#0b1519);border:1px solid #263f3b;box-shadow:0 6px 16px #0002}
+.coin{font-size:13px;font-weight:820;letter-spacing:.12px}
+.meta{margin-top:5px;font-size:10px;line-height:1.5;color:#879b94}
+.signal{display:inline-flex;align-items:center;justify-content:center;min-width:55px;padding:6px 9px;border-radius:8px;font-size:9px;font-weight:900;letter-spacing:.65px}
+.signal.long,.long{background:#0b3328;color:#61edba;border:1px solid #1e674d}
+.signal.short,.short{background:#381b25;color:#ff8a9a;border:1px solid #713344}
+.neutral{background:#1c2930;color:#aab8b5;border:1px solid #33454b}
+.pct{font-size:11px;font-weight:800;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:7px;overflow:auto;padding:3px 0 11px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab,button{min-height:39px;padding:9px 13px;border-radius:11px;border:1px solid #2b4842;background:#10201f;color:#c1d2cb;font-size:10px;font-weight:760;letter-spacing:.1px;transition:transform .15s,background .15s,border-color .15s}
+.tab.active,.bottom-nav button.active{background:linear-gradient(145deg,#15523f,#10332d);border-color:#338b68;color:#80f5c7;box-shadow:inset 0 0 0 1px #2a765b,0 5px 18px #0003}
+button:active,.tab:active{transform:scale(.975)}
+button:focus-visible,.tab:focus-visible{outline:2px solid #5be9bd;outline-offset:2px}
+button:disabled{opacity:.42}
+.toolbar{gap:7px}
+.toolbar button{min-height:33px;padding:7px 10px}
+.metric{padding:12px;border-radius:13px;background:#091317;border:1px solid #213a35}
+.metric small{font-size:9px;color:#8da39a;letter-spacing:.25px}
+.metric b{display:block;margin-top:5px;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums}
+.grid2{gap:9px}
+canvas{width:100%;height:190px;display:block;margin:12px 0;border:1px solid #203b35;border-radius:14px;background:linear-gradient(180deg,#0d1c1b,#091211)}
+.empty{padding:22px 14px;border-radius:15px;text-align:center;color:#91a59d;background:#0b1718;border:1px dashed #315047}
+.trade-input,select,input{min-height:42px;padding:11px 12px!important;border-radius:11px!important;background:#091416!important;color:#eff8f4!important;border:1px solid #2b4840!important;font-size:13px!important}
+.footer{padding:22px 10px 8px;color:#70857c;font-size:9px;line-height:1.7}
+#cloudPanel{position:relative;overflow:hidden}
+#cloudPanel:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,#4ce8b1,#1a6b4f)}
+#cloudSummary{margin-top:10px;line-height:1.7}
+#cloudLeaders{margin-top:10px!important;padding:10px 11px!important;border-radius:11px;background:#091514;border:1px solid #1e3b32;line-height:1.55}
+#settings{scroll-margin-top:90px}
+.bottom-nav{position:fixed;z-index:50;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:rgba(7,13,17,.94);border-top:1px solid #29423c;backdrop-filter:blur(22px);box-shadow:0 -10px 35px #0006}
+.bottom-nav button{display:flex;min-width:0;min-height:54px;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 2px;border:1px solid transparent;border-radius:13px;background:transparent;color:#83978f;font-size:9px;font-weight:720}
+.bottom-nav button span{font-size:19px;line-height:21px}
+@media(min-width:600px){.wrap{padding:22px 20px 36px}.market{gap:14px}.quote{min-height:150px;padding:19px}.stats{gap:12px}.bottom-nav{left:50%;right:auto;transform:translateX(-50%);width:min(720px,100%);border-radius:18px 18px 0 0}}
+@media(max-width:360px){.wrap{padding-left:10px;padding-right:10px}.stat{padding:10px 7px}.stat strong{font-size:21px}.quote{padding:12px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important}}
+
 </style><!-- Native Android notification bridge build v12 -->
 </head><body>
 <header><div class="top"><div><div class="brand">XTRA <b>TRADE</b> PRO</div><div class="sub">MULTI-EXCHANGE INTELLIGENCE TERMINAL</div></div><span class="live">● CANLI VERİ</span></div></header>
