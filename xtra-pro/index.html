@@ -74,6 +74,56 @@ canvas{background:#07120f}
 .empty{background:#0a1714;border:1px dashed #24483b;border-radius:13px}
 @media(min-width:600px){.wrap{max-width:700px}}
 
+
+/* XTRA PRO / institutional terminal UI */
+:root{color-scheme:dark;--bg:#060a10;--panel:#0d1622;--panel2:#111f2d;--line:#1d3042;--muted:#91a2b5;--text:#f2f6fb;--green:#39e6aa;--red:#ff657d;--blue:#72b7ff;--gold:#f0c66d}
+html{background:var(--bg);scroll-behavior:smooth}
+body{font-family:Inter,Roboto,"Segoe UI",system-ui,sans-serif;letter-spacing:.01em;background:radial-gradient(ellipse at 50% -24%,#153a3a 0,transparent 46%),linear-gradient(180deg,#070d14,#05090f 70%);color:var(--text);font-size:13px;line-height:1.5}
+header{padding:18px 18px 15px;background:rgba(6,12,19,.94);border-bottom:1px solid #203748;box-shadow:0 8px 30px #0005}
+.brand{font-size:21px;letter-spacing:2.1px;font-weight:850}
+.sub{font-size:10px;letter-spacing:1.45px;color:#8298aa;margin-top:6px}
+.live{padding:7px 12px;border-radius:999px;background:#0a2824;border:1px solid #1c755c;color:#65edbd;font-size:10px;font-weight:800;letter-spacing:.5px}
+.wrap{max-width:760px;padding:18px 16px 28px}
+.market{gap:12px}
+.quote{position:relative;overflow:hidden;min-height:124px;padding:17px 16px;border-radius:18px;background:linear-gradient(145deg,#122434,#0b141f 72%);border:1px solid #284257;box-shadow:0 12px 30px #0004}
+.quote:after{content:"";position:absolute;right:-34px;top:-48px;width:120px;height:120px;border-radius:50%;border:1px solid #3b8c7c22;box-shadow:0 0 0 16px #3b8c7c0b,0 0 0 34px #3b8c7c08}
+.qhead{font-size:10px;letter-spacing:1px;font-weight:750;color:#9db0c1}
+.price{font-size:25px;font-weight:800;letter-spacing:-.7px;margin:11px 0 4px;font-variant-numeric:tabular-nums}
+.change{font-size:12px;font-weight:700}
+.section{margin:23px 2px 11px;gap:8px}
+.section h2{font-size:15px;font-weight:800;letter-spacing:.1px}
+.hint,.meta{color:#8799aa;line-height:1.55}
+.stats{gap:10px}
+.stat{padding:14px 12px;border-radius:15px;background:linear-gradient(155deg,#122331,#0b141e);border:1px solid #263e50;box-shadow:0 8px 24px #0003}
+.stat strong{font-size:23px;font-weight:800;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.stat span{display:block;margin-top:4px;font-size:10px;letter-spacing:.25px;color:#9aabba}
+.card,.detail{padding:16px;border-radius:18px;background:linear-gradient(155deg,#101e2b,#0a131d);border:1px solid #263d50;box-shadow:0 12px 30px #0004}
+.rowitem{padding:13px 14px;border-radius:14px;background:linear-gradient(115deg,#122333,#0b151f);border:1px solid #263e51;box-shadow:0 5px 16px #0002}
+.coin{font-size:13px;font-weight:800;letter-spacing:.15px}
+.signal{padding:6px 9px;border-radius:8px;font-size:10px;letter-spacing:.5px;font-weight:850}
+.signal.long,.long{background:#0b3028;color:#5ce7b5}
+.signal.short,.short{background:#351923;color:#ff8497}
+.tabs{gap:7px;padding:4px 0 11px}
+.tab,button{min-height:38px;padding:9px 13px;border-radius:11px;background:#101e2b;border:1px solid #2a4256;color:#c5d3df;font-size:11px;font-weight:750;letter-spacing:.15px}
+.tab.active,.bottom-nav button.active{background:linear-gradient(145deg,#174a43,#102c30);border-color:#287b68;color:#7cf2cb;box-shadow:inset 0 0 0 1px #26715e}
+button:focus-visible,.tab:focus-visible{outline:2px solid #5be9bd;outline-offset:2px}
+button:disabled{opacity:.42}
+.metric{padding:12px;background:#09131d;border:1px solid #21384a;border-radius:13px}
+.metric small{font-size:10px;letter-spacing:.25px;color:#8799aa}
+.metric b{display:block;margin-top:4px;font-size:14px;font-variant-numeric:tabular-nums}
+canvas{background:linear-gradient(180deg,#0a1620,#08111a);border:1px solid #1d3447;border-radius:13px}
+.empty{padding:22px 14px;border:1px dashed #2a4355;background:#0b1620;border-radius:14px;color:#91a3b5}
+.trade-input,select,input{background:#09131d!important;color:#f1f6fb!important;border:1px solid #2b4357!important;border-radius:11px!important;padding:12px!important}
+.bottom-nav{padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:rgba(6,12,19,.97);border-top:1px solid #20384a;box-shadow:0 -12px 34px #0007}
+.bottom-nav button{min-height:54px;border:1px solid transparent;background:transparent;border-radius:13px;color:#8ea1b3;font-size:10px}
+.bottom-nav button span{font-size:19px}
+.footer{color:#708397;letter-spacing:.2px}
+#cloudPanel .qhead b{font-size:11px;letter-spacing:1px}
+#cloudSummary{margin-top:9px}
+#cloudLeaders{padding:9px 10px;margin-top:9px!important;border-radius:10px;background:#0a151e;border:1px solid #1d3344}
+#settings{margin-top:20px}
+@media(min-width:600px){.wrap{padding:22px 20px 32px}.market{gap:14px}.quote{padding:19px}.stats{gap:12px}}
+
 </style><!-- Native Android notification bridge build v12 -->
 </head><body>
 <header><div class="top"><div><div class="brand">XTRA <b>TRADE</b> PRO</div><div class="sub">MULTI-EXCHANGE INTELLIGENCE TERMINAL</div></div><span class="live">● CANLI VERİ</span></div></header>
@@ -153,7 +203,7 @@ canvas{background:#07120f}
 <div class="card" style="margin:14px 0;display:grid;gap:8px"><div class="qhead"><b>MANUEL MEXC POZİSYONLARI</b><button onclick="loadMexcPositions()">↻ Yenile</button></div><div class="meta">Manuel açtığın pozisyonlar yalnızca görüntülenir. Uygulama işlemlerine müdahale etmez ve işlem uyarısı göndermez.</div><div id="mexcPositionsStatus" class="meta">Bulut bağlantısı bekleniyor…</div><div id="mexcPositionsList" class="list"><div class="empty">Pozisyon verisi bekleniyor.</div></div><div class="meta" style="color:var(--green)">GERÇEK EMİR: KAPALI · POZİSYON ERİŞİMİ: SADECE OKUMA</div></div>
 <div class="sim"><div><div class="hint">Sanal bakiye</div><b id="balance" style="font-size:21px">1,000.00 USDT</b></div><button onclick="resetPaper()">Sıfırla</button></div>
 <div class="section"><h2>Açık simülasyonlar</h2><span class="hint" id="openCount">0 pozisyon</span></div><div id="positions" class="list"><div class="empty">Henüz sanal işlem yok.</div></div><div class="section"><h2>İşlem geçmişi</h2><span class="hint" id="historyCount">0 kapanan işlem</span></div><div id="paperHistory" class="list"><div class="empty">Henüz kapanan sanal işlem yok.</div></div>
-<div class="section" id="settings"><h2>Ayarlar</h2><span class="hint">Uygulama ve güvenlik</span></div><div class="card" style="display:grid;gap:10px"><div><b>Bildirimler</b><div class="meta" id="settingsNotificationStatus">İzin durumu kontrol ediliyor…</div></div><button onclick="enableEmergencyNotifications()">Bildirim iznini aç</button><div style="height:1px;background:var(--line)"></div><div><b>Bulut bağlantısı</b><div class="meta" id="settingsTokenStatus">Erişim anahtarı kontrol ediliyor…</div></div><button onclick="goSection('cloudPanel')">Bulut erişim anahtarına git</button><div style="height:1px;background:var(--line)"></div><div><b>İşlem güvenliği</b><div class="meta">Gerçek emir gönderimi kapalıdır. Bot yalnızca tarama, sinyal, analiz ve pozisyon takibi yapar; gerçek işlemler MEXC uygulamasında manuel yönetilir.</div><b style="color:var(--green)">GERÇEK EMİR: KAPALI</b></div></div>
+<div class="section" id="settings"><h2>Ayarlar</h2><span class="hint">Uygulama ve güvenlik</span></div><div class="card" style="display:grid;gap:10px"><div><b>Bildirimler</b><div class="meta" id="settingsNotificationStatus">İzin durumu kontrol ediliyor…</div></div><button onclick="enableSignalNotifications()">Sinyal bildirimlerini etkinleştir</button><div class="meta" id="signalNotificationStatus">Yeni LONG / SHORT sinyalleri için bildirim izni gerekir.</div><div style="height:1px;background:var(--line)"></div><div><b>Bulut bağlantısı</b><div class="meta" id="settingsTokenStatus">Erişim anahtarı kontrol ediliyor…</div></div><button onclick="goSection('cloudPanel')">Bulut erişim anahtarına git</button><div style="height:1px;background:var(--line)"></div><div><b>İşlem güvenliği</b><div class="meta">Gerçek emir gönderimi kapalıdır. Bot yalnızca tarama, sinyal, analiz ve pozisyon takibi yapar; gerçek işlemler MEXC uygulamasında manuel yönetilir.</div><b style="color:var(--green)">GERÇEK EMİR: KAPALI</b></div></div>
 
 <div class="footer">XTRA TRADE PRO · Veriler Binance & MEXC herkese açık piyasa API'lerinden alınır.<br>Bu ekran yatırım tavsiyesi değildir. Simülasyon modudur; gerçek emir göndermez.</div>
 </main>
@@ -256,7 +306,13 @@ $('appToken').value=getAppToken();
 try{if(window.XtraNotifications&&getAppToken())XtraNotifications.setCloudToken(getAppToken());}catch(e){}
 let seenEmergencyIds=new Set();
 try{JSON.parse(localStorage.getItem('xtraSeenEmergencyIds')||'[]').forEach(x=>seenEmergencyIds.add(String(x)));}catch(e){}
-function refreshSettingsStatus(){let p="Android bildirim köprüsü bulunamadı.";try{p=window.XtraNotifications?(XtraNotifications.hasPermission()?"Android bildirim izni açık.":"Android bildirim izni kapalı veya bekliyor."):"Android bildirim köprüsü bulunamadı.";}catch(e){}$('settingsNotificationStatus').textContent=p;$('settingsTokenStatus').textContent=getAppToken()?"Bulut erişim anahtarı bu cihazda kayıtlı.":"Bulut erişim anahtarı kayıtlı değil.";}
+function refreshSettingsStatus(){let p="Android bildirim köprüsü bulunamadı.";try{p=window.XtraNotifications?(XtraNotifications.hasPermission()?"Android bildirim izni açık.":"Android bildirim izni kapalı veya bekliyor."):"Android bildirim köprüsü bulunamadı.";}catch(e){}$('settingsNotificationStatus').textContent=p;$('signalNotificationStatus').textContent=p;$('settingsTokenStatus').textContent=getAppToken()?"Bulut erişim anahtarı bu cihazda kayıtlı.":"Bulut erişim anahtarı kayıtlı değil.";}
+async function enableSignalNotifications(){
+ try{
+  if(window.XtraNotifications){XtraNotifications.requestPermission();setTimeout(()=>{const ok=XtraNotifications.hasPermission();$('signalNotificationStatus').textContent=ok?'Sinyal bildirimleri etkin. Yeni LONG / SHORT sinyalleri bildirilecek.':'Bildirim izni bekleniyor veya kapalı.';refreshSettingsStatus();},900);return;}
+  if('Notification' in window){const p=await Notification.requestPermission();$('signalNotificationStatus').textContent=p==='granted'?'Sinyal bildirimleri etkin.':'Bildirim izni verilmedi.';}else $('signalNotificationStatus').textContent='Bu cihazda bildirim desteği bulunamadı.';
+ }catch(e){$('signalNotificationStatus').textContent='Bildirim izni açılamadı: '+e.message;}
+}
 async function enableEmergencyNotifications(){
  try{
   if(window.XtraNotifications){
@@ -354,10 +410,26 @@ function updateSignalTracker(exchanges){
  try{localStorage.setItem('xtraSignalTracker',JSON.stringify(trackedSignals));}catch(e){}
  renderSignalTracker();
 }
+function notifyNewTradingSignal(item){
+ const title='XTRA TRADE PRO · YENİ SİNYAL';
+ const side=String(item.side||'').toUpperCase(),symbol=String(item.symbol||'').replace('_','/');
+ const body=symbol+' · '+side+' · Güç '+String(item.score??'—')+'/100';
+ try{if(window.XtraNotifications&&XtraNotifications.hasPermission())XtraNotifications.notifyNow(title,body,Math.abs(String(item.id||symbol+side).split('').reduce((a,c)=>((a<<5)-a+c.charCodeAt(0))|0,0))||Date.now());else if('Notification' in window&&Notification.permission==='granted')new Notification(title,{body,tag:'xtra-signal-'+String(item.id||symbol+side)});}catch(e){}
+}
+function detectNewTradingSignals(items){
+ const valid=(items||[]).filter(x=>x&&x.id&&['LONG','SHORT'].includes(String(x.side||'').toUpperCase()));
+ const seenKey='xtraSeenTradingSignalIdsV1';let seen={};try{seen=JSON.parse(localStorage.getItem(seenKey)||'{}')||{};}catch(e){}
+ if(!localStorage.getItem(seenKey)){for(const x of valid)seen[String(x.id)]=true;try{localStorage.setItem(seenKey,JSON.stringify(seen));}catch(e){}return;}
+ let changed=false;
+ for(const x of valid){const id=String(x.id);if(seen[id])continue;seen[id]=true;changed=true;notifyNewTradingSignal(x);}
+ const keys=Object.keys(seen);if(keys.length>500)seen=Object.fromEntries(keys.slice(-350).map(k=>[k,true]));
+ if(changed)try{localStorage.setItem(seenKey,JSON.stringify(seen));}catch(e){}
+}
 async function loadDurableSignalTracker(){
  try{
   const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/signals/tracker',{cache:'no-store'});
   const j=await r.json(); if(!r.ok||!j.ok)throw Error(j.error||'Takip verisi alınamadı');
+  detectNewTradingSignals(j.items||[]);
   trackedSignals={};
   for(const x of (j.items||[])){
    const key=x.exchange+':'+x.symbol+':'+x.side+':'+x.id;
