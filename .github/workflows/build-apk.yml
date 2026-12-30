@@ -41,6 +41,8 @@ jobs:
                   p = ET.Element("uses-permission"); p.set(ns+"name", permission); root.insert(0,p)
           app = root.find("application")
           if app is None: raise SystemExit("Manifest application missing")
+          # Show the actual XTRA product name instead of the legacy MEXC KONTROL label.
+          app.set(ns+"label", "XTRA TRADE PRO")
           app.set(ns+"usesCleartextTraffic", "true")
           java_files = list(Path("app/src/main/java").rglob("*.java"))
           target = next((p for p in java_files if "WebView" in p.read_text(encoding="utf-8")), None)
@@ -199,8 +201,12 @@ jobs:
           run_number = int(__import__("os").environ["GITHUB_RUN_NUMBER"])
           next_code = max(current + 1, 1000 + run_number)
           s = s[:m.start(1)] + str(next_code) + s[m.end(1):]
+          # Update the visible version name as well as versionCode.
+          vm = re.search(r'(?m)^\\s*versionName\\s*(?:=\\s*)?["\\']([^"\\']+)["\\']', s)
+          if vm:
+              s = s[:vm.start(1)] + "3.1" + s[vm.end(1):]
           p.write_text(s)
-          print(f"Android versionCode: {current} -> {next_code}")
+          print(f"Android versionCode: {current} -> {next_code}; versionName -> 3.1")
           # Deliberately do not change applicationId/package name or signing identity.
           PY
       - name: Restore stable Android debug signing key
