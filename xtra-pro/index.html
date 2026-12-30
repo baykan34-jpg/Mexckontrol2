@@ -399,29 +399,7 @@ async function runHistoricalBacktest(){
 let selectedResearchCoin=null;
 const cgBase='https://api.coingecko.com/api/v3';
 function coinFmt(v){if(v===null||v===undefined||!Number.isFinite(Number(v)))return 'Açıklanmamış';return Number(v).toLocaleString('en-US',{maximumFractionDigits:8});}
-function coinUsd(v){if(v===null||v===undefined||!Number.isFinite(Number(v)))return '—';return '
-function goSection(id){
- const main=document.querySelector('main.wrap');
- const starts={market:'market',signals:'signals-heading',trade:'paper-trade',portfolio:'portfolio',settings:'settings'};
- const order=['market','signals','trade','portfolio','settings'];
- const key=id==='live-trade'?'trade':id==='paper-trade'?'trade':id==='signals-heading'?'signals':id==='cloudPanel'?'market':id;
- const active=starts[key]?key:'market';
- if(main){
-  const children=Array.from(main.children);
-  const startId=starts[active],start=children.findIndex(el=>el.id===startId);
-  const nextKey=order[order.indexOf(active)+1],endId=nextKey?starts[nextKey]:null;
-  const end=endId?children.findIndex(el=>el.id===endId):children.length;
-  children.forEach((el,i)=>{el.classList.toggle('view-hidden',i<start||i>=end);});
-  main.classList.add('compact-view');
- }
- document.querySelectorAll('.bottom-nav button').forEach((b,i)=>b.classList.toggle('active',i===({market:0,signals:1,portfolio:2,trade:3,settings:4}[active])));
- window.scrollTo({top:0,behavior:'smooth'});
- if(active==='settings')refreshSettingsStatus();
- if(active==='portfolio'&&typeof loadMexcPositions==='function')loadMexcPositions();
-}
-document.addEventListener('DOMContentLoaded',()=>goSection('market'));
-
-</script></body></html>+Number(v).toLocaleString('en-US',{maximumFractionDigits:Number(v)<1?8:2});}
+function coinUsd(v){if(v===null||v===undefined||!Number.isFinite(Number(v)))return '—';return '$'+Number(v).toLocaleString('en-US',{maximumFractionDigits:Number(v)<1?8:2});}
 async function searchCoins(){
  const q=$('coinSearchInput').value.trim(),box=$('coinSearchResults');
  if(q.length<2){box.innerHTML='<div class="empty">En az 2 karakter yaz.</div>';return;}
@@ -444,19 +422,11 @@ async function selectResearchCoin(id){
   $('coinResearchSymbol').textContent=String(j.symbol||'').toUpperCase()+' · Piyasa sırası #'+(j.market_cap_rank||'—');
   $('coinResearchPrice').textContent=coinUsd(m.current_price?.usd);
   $('coinResearchChange').textContent=(pct>=0?'+':'')+pct.toFixed(2)+'% · 24 saat';$('coinResearchChange').style.color=pct>=0?'var(--green)':'var(--red)';
-  const metrics=[
-   ['Piyasa değeri',coinUsd(m.market_cap?.usd)],['24s hacim',coinUsd(m.total_volume?.usd)],
-   ['Dolaşımdaki arz',fmt(m.circulating_supply)],['Toplam arz',fmt(m.total_supply)],
-   ['Maksimum arz',fmt(m.max_supply)],['FDV',coinUsd(m.fully_diluted_valuation?.usd)],
-   ['Tüm zamanların zirvesi',coinUsd(m.ath?.usd)],['ATH’den uzaklık',(m.ath_change_percentage?.usd===undefined?'—':Number(m.ath_change_percentage.usd).toFixed(2)+'%')],
-   ['En düşük seviye',coinUsd(m.atl?.usd)],['24s en yüksek',coinUsd(m.high_24h?.usd)],
-   ['24s en düşük',coinUsd(m.low_24h?.usd)],['Son güncelleme',j.last_updated?new Date(j.last_updated).toLocaleString('tr-TR'):'—']
-  ];
+  const metrics=[['Piyasa değeri',coinUsd(m.market_cap?.usd)],['24s hacim',coinUsd(m.total_volume?.usd)],['Dolaşımdaki arz',fmt(m.circulating_supply)],['Toplam arz',fmt(m.total_supply)],['Maksimum arz',fmt(m.max_supply)],['FDV',coinUsd(m.fully_diluted_valuation?.usd)],['Tüm zamanların zirvesi',coinUsd(m.ath?.usd)],['ATH’den uzaklık',m.ath_change_percentage?.usd===undefined?'—':Number(m.ath_change_percentage.usd).toFixed(2)+'%'],['En düşük seviye',coinUsd(m.atl?.usd)],['24s en yüksek',coinUsd(m.high_24h?.usd)],['24s en düşük',coinUsd(m.low_24h?.usd)],['Son güncelleme',j.last_updated?new Date(j.last_updated).toLocaleString('tr-TR'):'—']];
   $('coinResearchMetrics').innerHTML=metrics.map(x=>'<div class="metric"><small>'+x[0]+'</small><b>'+x[1]+'</b></div>').join('');
   $('coinResearchUpdated').textContent='Veri kaynağı: CoinGecko · '+new Date().toLocaleTimeString('tr-TR');
   await loadCoinChart(7,document.querySelector('#coinExplorer [data-days="7"]'));
   $('coinSearchResults').innerHTML='<div class="meta">Seçilen coin: '+safeText(j.name||id)+'</div>';
-  $('coinResearchDetail').scrollIntoView({behavior:'smooth',block:'nearest'});
  }catch(e){$('coinSearchResults').innerHTML='<div class="empty">'+safeText(e.message)+'</div>';}
 }
 async function loadCoinChart(days,button){
@@ -477,7 +447,8 @@ async function loadCoinChart(days,button){
  }catch(e){ctx.clearRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#ffb6c2';ctx.font='15px system-ui';ctx.fillText(e.message,12,30);}
 }
 $('coinSearchInput').addEventListener('keydown',e=>{if(e.key==='Enter')searchCoins();});
-\n/* Compact bottom-navigation views: keep the app to one focused screen. */
+
+/* Compact bottom-navigation views: keep the app to one focused screen. */
 function goSection(id){
  const main=document.querySelector('main.wrap');
  const starts={market:'market',signals:'signals-heading',trade:'paper-trade',portfolio:'portfolio',settings:'settings'};
