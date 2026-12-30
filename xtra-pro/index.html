@@ -234,7 +234,7 @@ header{padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
 </head><body>
 <header><div class="top"><div><div class="brand">XTRA <b>TRADE</b> PRO</div><div class="sub">MULTI-EXCHANGE INTELLIGENCE TERMINAL</div></div><span class="live">● CANLI VERİ</span></div></header>
 <main class="wrap">
-<section class="app-category" id="market-category"><div class="market" id="market"><div class="quote"><div class="qhead"><span>BINANCE · BTCUSDT</span><span>●</span></div><div class="price" id="btcBin">—</div><div class="change" id="btcBinCh">Piyasa verisi bekleniyor</div></div><div class="quote"><div class="qhead"><span>MEXC · BTC_USDT</span><span>●</span></div><div class="price" id="btcMexc">—</div><div class="change" id="btcMexcCh">Piyasa verisi bekleniyor</div></div></div>
+<section class="app-category active" id="market-category"><div class="market" id="market"><div class="quote"><div class="qhead"><span>BINANCE · BTCUSDT</span><span>●</span></div><div class="price" id="btcBin">—</div><div class="change" id="btcBinCh">Piyasa verisi bekleniyor</div></div><div class="quote"><div class="qhead"><span>MEXC · BTC_USDT</span><span>●</span></div><div class="price" id="btcMexc">—</div><div class="change" id="btcMexcCh">Piyasa verisi bekleniyor</div></div></div>
 <div class="section"><h2>Piyasa özeti</h2><span class="hint" id="updated">Başlatılıyor…</span></div>
 <div class="stats">
  <div class="stat"><strong id="nLong" style="color:var(--green)">0</strong><span>LONG fırsatı</span></div>
@@ -337,7 +337,7 @@ function goSection(id){
  if(key==='settings')refreshSettingsStatus();
  if(key==='portfolio'&&typeof loadMexcPositions==='function')loadMexcPositions();
 }
-document.addEventListener('DOMContentLoaded',()=>goSection('market'));
+goSection('market');
 const $=id=>document.getElementById(id);let mode='all',data={binance:[],mexc:[]},tickerPrices={binance:{},mexc:{}},marketInfo={binance:null,mexc:null},selected=null,klines=[],paper=JSON.parse(localStorage.getItem('xtraPaper')||'{"balance":1000,"positions":[]}');paper.history=Array.isArray(paper.history)?paper.history:[];if(paper.positions.length===0&&paper.history.length===1&&extremePriceMismatch(paper.history[0].entry,paper.history[0].exit)){paper.balance=1000;localStorage.setItem('xtraPaper',JSON.stringify(paper));}
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:6});const pct=n=>(n>=0?'+':'')+n.toFixed(2)+'%';
 async function get(url){let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
