@@ -57,6 +57,19 @@ main.wrap.compact-view>.view-hidden{display:none!important}
 <div class="stats"><div class="stat"><strong id="nLong" style="color:var(--green)">0</strong><span>LONG fırsatı</span></div><div class="stat"><strong id="nShort" style="color:var(--red)">0</strong><span>SHORT fırsatı</span></div><div class="stat"><strong id="nScan">0</strong><span>Bulutta taranan parite</span></div></div>
 <div class="card" id="cloudPanel" style="margin-top:10px"><div class="qhead"><b>BULUT TARAMASI</b><span id="cloudState">Bağlanıyor…</span></div><div class="meta" id="cloudSummary">Sunucu arka planda MEXC + Binance vadeli piyasalarını tarıyor.</div><div class="meta" id="cloudLeaders" style="margin-top:6px"></div><div class="toolbar" style="margin-top:10px"><button id="scanPauseBtn" onclick="setCloudScanning(false)">Taramayı durdur</button><button id="scanResumeBtn" onclick="setCloudScanning(true)">Taramayı başlat</button></div><div class="meta" id="scanControlStatus" style="margin-top:6px">Tarama kontrolü sunucuya bağlanıyor.</div></div>
 <div class="card" style="margin-top:10px"><b>Güvenli bulut erişimi</b><div class="meta">Sunucu erişim anahtarını buraya gir. Bu anahtar MEXC API anahtarından farklıdır.</div><input id="appToken" class="trade-input" type="password" autocomplete="off" placeholder="Bulut erişim anahtarı"><button style="margin-top:8px" onclick="saveAppToken()">Bağlantı anahtarını kaydet</button><div class="meta" id="appTokenState">Anahtar bu cihazda saklanır.</div></div>
+<div class="section"><h2>Coin araştırma merkezi</h2><span class="hint">Arama · Grafik · Arz · Piyasa değeri</span></div>
+<div class="card" id="coinExplorer" style="display:grid;gap:10px">
+ <div class="toolbar"><input id="coinSearchInput" class="trade-input" style="flex:1;min-width:0" placeholder="Coin ara: Bitcoin, Ethereum, SOL..." autocomplete="off"><button id="coinSearchBtn" onclick="searchCoins()">ARA</button></div>
+ <div id="coinSearchResults" class="list"><div class="meta">Coin adı veya sembolü yazıp ara.</div></div>
+ <div id="coinResearchDetail" style="display:none">
+  <div class="section" style="margin-top:8px"><div><b id="coinResearchName">Coin</b><div class="meta" id="coinResearchSymbol"></div></div><div class="right"><b id="coinResearchPrice">—</b><div class="meta" id="coinResearchChange">—</div></div></div>
+  <div class="tabs"><button class="tab active" data-days="7" onclick="loadCoinChart(7,this)">7G</button><button class="tab" data-days="30" onclick="loadCoinChart(30,this)">30G</button><button class="tab" data-days="90" onclick="loadCoinChart(90,this)">90G</button><button class="tab" data-days="365" onclick="loadCoinChart(365,this)">1Y</button></div>
+  <canvas id="coinResearchChart" width="700" height="260"></canvas>
+  <div class="grid2" id="coinResearchMetrics"></div>
+  <div class="meta" id="coinResearchUpdated" style="margin-top:8px">Veri kaynağı: CoinGecko</div>
+ </div>
+ <div class="meta">Fiyat, piyasa değeri ve arz verileri CoinGecko üzerinden alınır. Bazı coinlerde maksimum arz açıklanmamış olabilir.</div>
+</div>
 <div class="section" id="signals-heading"><h2>Sinyaller</h2><span class="hint" id="listCaption">Binance + MEXC tüm LONG/SHORT sinyalleri</span><div class="toolbar"><button onclick="scan()">↻ Tara</button></div></div>
 <div class="section" style="margin-top:14px"><h2>Canlı sinyal takip merkezi</h2><span class="hint" id="trackerSummary">Takip verisi bekleniyor</span></div><div id="signalTracker" class="list"><div class="empty">Bulut taramasından ilk fiyatlar geldiğinde takip başlayacak.</div></div><div class="hint" style="margin:4px 2px 12px">Takip seviyeleri referans amaçlıdır; otomatik emir gönderilmez.</div>
 <div class="section" id="backtest-section"><h2>Geçmiş performans testi</h2><span class="hint">Sadece geçmiş veri simülasyonu</span></div><div class="card" style="margin:8px 0;border-color:#3975a5"><b>ÖNEMLİ: GERÇEK İŞLEM DEĞİLDİR</b><div class="meta">Bu bölüm geçmiş mumlarda varsayımsal giriş/çıkışları hesaplar. Buradaki işlem sayısı geçmiş test sinyalleridir; MEXC/Binance hesabında açılmış işlem sayısı değildir. Gerçek emir gönderilmez.</div><div class="meta" style="color:var(--green);margin-top:5px">Gerçek bot emirleri: 0 · Otomatik emir: KAPALI</div></div>
@@ -381,7 +394,90 @@ async function runHistoricalBacktest(){
  finally{$('btRun').disabled=false;}
 }
 
-/* Compact bottom-navigation views: keep the app to one focused screen. */
+
+/* Coin research: public CoinGecko market data, charts and token supply. */
+let selectedResearchCoin=null;
+const cgBase='https://api.coingecko.com/api/v3';
+function coinFmt(v){if(v===null||v===undefined||!Number.isFinite(Number(v)))return 'Açıklanmamış';return Number(v).toLocaleString('en-US',{maximumFractionDigits:8});}
+function coinUsd(v){if(v===null||v===undefined||!Number.isFinite(Number(v)))return '—';return '
+function goSection(id){
+ const main=document.querySelector('main.wrap');
+ const starts={market:'market',signals:'signals-heading',trade:'paper-trade',portfolio:'portfolio',settings:'settings'};
+ const order=['market','signals','trade','portfolio','settings'];
+ const key=id==='live-trade'?'trade':id==='paper-trade'?'trade':id==='signals-heading'?'signals':id==='cloudPanel'?'market':id;
+ const active=starts[key]?key:'market';
+ if(main){
+  const children=Array.from(main.children);
+  const startId=starts[active],start=children.findIndex(el=>el.id===startId);
+  const nextKey=order[order.indexOf(active)+1],endId=nextKey?starts[nextKey]:null;
+  const end=endId?children.findIndex(el=>el.id===endId):children.length;
+  children.forEach((el,i)=>{el.classList.toggle('view-hidden',i<start||i>=end);});
+  main.classList.add('compact-view');
+ }
+ document.querySelectorAll('.bottom-nav button').forEach((b,i)=>b.classList.toggle('active',i===({market:0,signals:1,portfolio:2,trade:3,settings:4}[active])));
+ window.scrollTo({top:0,behavior:'smooth'});
+ if(active==='settings')refreshSettingsStatus();
+ if(active==='portfolio'&&typeof loadMexcPositions==='function')loadMexcPositions();
+}
+document.addEventListener('DOMContentLoaded',()=>goSection('market'));
+
+</script></body></html>+Number(v).toLocaleString('en-US',{maximumFractionDigits:Number(v)<1?8:2});}
+async function searchCoins(){
+ const q=$('coinSearchInput').value.trim(),box=$('coinSearchResults');
+ if(q.length<2){box.innerHTML='<div class="empty">En az 2 karakter yaz.</div>';return;}
+ $('coinSearchBtn').disabled=true;box.innerHTML='<div class="empty">Coin aranıyor…</div>';
+ try{
+  const r=await fetch(cgBase+'/search?query='+encodeURIComponent(q),{cache:'no-store'});
+  if(!r.ok)throw Error('Coin arama servisi yanıt vermedi (HTTP '+r.status+').');
+  const j=await r.json(),coins=(j.coins||[]).slice(0,12);
+  box.innerHTML=coins.length?coins.map(c=>'<button class="rowitem" style="width:100%;text-align:left" onclick="selectResearchCoin('+JSON.stringify(String(c.id))+')"><span><b>'+safeText(c.name)+'</b><span class="meta"> '+safeText(String(c.symbol||'').toUpperCase())+' · Sıra '+(c.market_cap_rank||'—')+'</span></span><span class="meta">Seç ›</span></button>').join(''):'<div class="empty">Coin bulunamadı.</div>';
+ }catch(e){box.innerHTML='<div class="empty">'+safeText(e.message)+' · Biraz sonra tekrar dene.</div>';}
+ finally{$('coinSearchBtn').disabled=false;}
+}
+async function selectResearchCoin(id){
+ selectedResearchCoin=id;$('coinSearchResults').innerHTML='<div class="empty">Coin bilgileri yükleniyor…</div>';
+ try{
+  const r=await fetch(cgBase+'/coins/'+encodeURIComponent(id)+'?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false',{cache:'no-store'});
+  if(!r.ok)throw Error('Coin detayları alınamadı (HTTP '+r.status+').');
+  const j=await r.json(),m=j.market_data||{},fmt=(x)=>coinFmt(x),pct=Number(m.price_change_percentage_24h||0);
+  $('coinResearchDetail').style.display='block';$('coinResearchName').textContent=j.name||id;
+  $('coinResearchSymbol').textContent=String(j.symbol||'').toUpperCase()+' · Piyasa sırası #'+(j.market_cap_rank||'—');
+  $('coinResearchPrice').textContent=coinUsd(m.current_price?.usd);
+  $('coinResearchChange').textContent=(pct>=0?'+':'')+pct.toFixed(2)+'% · 24 saat';$('coinResearchChange').style.color=pct>=0?'var(--green)':'var(--red)';
+  const metrics=[
+   ['Piyasa değeri',coinUsd(m.market_cap?.usd)],['24s hacim',coinUsd(m.total_volume?.usd)],
+   ['Dolaşımdaki arz',fmt(m.circulating_supply)],['Toplam arz',fmt(m.total_supply)],
+   ['Maksimum arz',fmt(m.max_supply)],['FDV',coinUsd(m.fully_diluted_valuation?.usd)],
+   ['Tüm zamanların zirvesi',coinUsd(m.ath?.usd)],['ATH’den uzaklık',(m.ath_change_percentage?.usd===undefined?'—':Number(m.ath_change_percentage.usd).toFixed(2)+'%')],
+   ['En düşük seviye',coinUsd(m.atl?.usd)],['24s en yüksek',coinUsd(m.high_24h?.usd)],
+   ['24s en düşük',coinUsd(m.low_24h?.usd)],['Son güncelleme',j.last_updated?new Date(j.last_updated).toLocaleString('tr-TR'):'—']
+  ];
+  $('coinResearchMetrics').innerHTML=metrics.map(x=>'<div class="metric"><small>'+x[0]+'</small><b>'+x[1]+'</b></div>').join('');
+  $('coinResearchUpdated').textContent='Veri kaynağı: CoinGecko · '+new Date().toLocaleTimeString('tr-TR');
+  await loadCoinChart(7,document.querySelector('#coinExplorer [data-days="7"]'));
+  $('coinSearchResults').innerHTML='<div class="meta">Seçilen coin: '+safeText(j.name||id)+'</div>';
+  $('coinResearchDetail').scrollIntoView({behavior:'smooth',block:'nearest'});
+ }catch(e){$('coinSearchResults').innerHTML='<div class="empty">'+safeText(e.message)+'</div>';}
+}
+async function loadCoinChart(days,button){
+ if(!selectedResearchCoin)return;
+ document.querySelectorAll('#coinExplorer [data-days]').forEach(x=>x.classList.toggle('active',x===button));
+ const canvas=$('coinResearchChart'),ctx=canvas.getContext('2d');ctx.clearRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#91a2b8';ctx.font='16px system-ui';ctx.fillText('Grafik yükleniyor…',18,32);
+ try{
+  const r=await fetch(cgBase+'/coins/'+encodeURIComponent(selectedResearchCoin)+'/market_chart?vs_currency=usd&days='+days,{cache:'no-store'});
+  if(!r.ok)throw Error('Grafik verisi alınamadı (HTTP '+r.status+').');
+  const j=await r.json(),values=(j.prices||[]).map(x=>Number(x[1])).filter(Number.isFinite);
+  if(values.length<2)throw Error('Grafik için yeterli veri yok.');
+  const w=canvas.width,h=canvas.height,pad=24,min=Math.min(...values),max=Math.max(...values),range=max-min||1;
+  ctx.clearRect(0,0,w,h);ctx.strokeStyle='#263a53';ctx.lineWidth=1;
+  for(let k=0;k<4;k++){const y=pad+k*(h-pad*2)/3;ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(w-pad,y);ctx.stroke();}
+  ctx.beginPath();values.forEach((v,i)=>{const x=pad+i*(w-pad*2)/(values.length-1),y=h-pad-(v-min)/range*(h-pad*2);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
+  ctx.strokeStyle=values[values.length-1]>=values[0]?'#36e0ad':'#ff7188';ctx.lineWidth=3;ctx.stroke();
+  ctx.fillStyle='#91a2b8';ctx.font='13px system-ui';ctx.fillText(coinUsd(max),pad,16);ctx.fillText(coinUsd(min),pad,h-5);
+ }catch(e){ctx.clearRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#ffb6c2';ctx.font='15px system-ui';ctx.fillText(e.message,12,30);}
+}
+$('coinSearchInput').addEventListener('keydown',e=>{if(e.key==='Enter')searchCoins();});
+\n/* Compact bottom-navigation views: keep the app to one focused screen. */
 function goSection(id){
  const main=document.querySelector('main.wrap');
  const starts={market:'market',signals:'signals-heading',trade:'paper-trade',portfolio:'portfolio',settings:'settings'};
