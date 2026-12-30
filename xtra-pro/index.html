@@ -408,7 +408,7 @@ async function searchCoins(){
   const r=await fetch(cgBase+'/search?query='+encodeURIComponent(q),{cache:'no-store'});
   if(!r.ok)throw Error('Coin arama servisi yanıt vermedi (HTTP '+r.status+').');
   const j=await r.json(),coins=(j.coins||[]).slice(0,12);
-  box.innerHTML=coins.length?coins.map(c=>'<button class="rowitem" style="width:100%;text-align:left" onclick="selectResearchCoin('+JSON.stringify(String(c.id))+')"><span><b>'+safeText(c.name)+'</b><span class="meta"> '+safeText(String(c.symbol||'').toUpperCase())+' · Sıra '+(c.market_cap_rank||'—')+'</span></span><span class="meta">Seç ›</span></button>').join(''):'<div class="empty">Coin bulunamadı.</div>';
+  box.innerHTML=coins.length?coins.map(c=>'<button class="rowitem" style="width:100%;text-align:left" onclick="selectResearchCoin(\''+String(c.id).replace(/[^a-zA-Z0-9-]/g,'')+'\')"><span><b>'+safeText(c.name)+'</b><span class="meta"> '+safeText(String(c.symbol||'').toUpperCase())+' · Sıra '+(c.market_cap_rank||'—')+'</span></span><span class="meta">Seç ›</span></button>').join(''):'<div class="empty">Coin bulunamadı.</div>';
  }catch(e){box.innerHTML='<div class="empty">'+safeText(e.message)+' · Biraz sonra tekrar dene.</div>';}
  finally{$('coinSearchBtn').disabled=false;}
 }
