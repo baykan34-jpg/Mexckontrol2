@@ -201,10 +201,9 @@ jobs:
           run_number = int(__import__("os").environ["GITHUB_RUN_NUMBER"])
           next_code = max(current + 1, 1000 + run_number)
           s = s[:m.start(1)] + str(next_code) + s[m.end(1):]
+          print(f"Android versionCode: {current} -> {next_code}")
           # Update the visible version name as well as versionCode.
-          s, version_matches = re.subn(r'(?m)^(\\s*versionName\\s*(?:=\\s*)?")[^"]+(".*)
           p.write_text(s)
-          print(f"Android versionCode: {current} -> {next_code}; versionName -> 3.1")
           # Deliberately do not change applicationId/package name or signing identity.
           PY
       - name: Restore stable Android debug signing key
@@ -234,9 +233,7 @@ jobs:
           if-no-files-found: error
 # Rebuild from the complete incident-alert integration commit.
 , r'\\g<1>3.1\\2', s, count=1)
-          print(f"Updated visible versionName entries: {version_matches}")
           p.write_text(s)
-          print(f"Android versionCode: {current} -> {next_code}; versionName -> 3.1")
           # Deliberately do not change applicationId/package name or signing identity.
           PY
       - name: Restore stable Android debug signing key
