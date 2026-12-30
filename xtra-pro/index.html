@@ -230,6 +230,17 @@ header{padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
 @media(min-width:600px){.wrap{padding:17px 20px 32px}.market{gap:12px}.quote{min-height:116px;padding:15px}.stats{gap:10px}#flowCoinPanels{grid-template-columns:1fr 1fr}}
 
 .app-category{display:none;min-height:60vh}.app-category.active{display:block}.app-category>.section:first-child{margin-top:5px}#flowRiseCoins .rowitem,#flowInCoins .rowitem,#flowOutCoins .rowitem{cursor:pointer}
+
+/* Compact market home: secondary research panels stay collapsed until requested. */
+.market-more{margin:12px 0;border:1px solid var(--line);border-radius:16px;background:rgba(15,31,31,.72);overflow:hidden}
+.market-more>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px;cursor:pointer;font-weight:700;color:var(--text)}
+.market-more>summary::-webkit-details-marker{display:none}
+.market-more>summary:after{content:'＋';color:var(--green);font-size:20px}
+.market-more[open]>summary:after{content:'−'}
+.market-more>summary small{font-size:11px;font-weight:500;color:var(--muted);text-align:right}
+.market-more[open]>:not(summary){margin-left:12px;margin-right:12px}
+.market-more[open]>.section{padding-top:4px}
+.market-more[open]>.meta:last-child{padding-bottom:12px}
 </style><!-- Native Android notification bridge build v12 -->
 </head><body>
 <header><div class="top"><div><div class="brand">XTRA <b>TRADE</b> PRO</div><div class="sub">MULTI-EXCHANGE INTELLIGENCE TERMINAL</div></div><span class="live">● CANLI VERİ</span></div></header>
@@ -241,14 +252,14 @@ header{padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
  <div class="stat"><strong id="nShort" style="color:var(--red)">0</strong><span>SHORT fırsatı</span></div>
  <div class="stat"><strong id="nScan">0</strong><span>Bulutta taranan parite</span></div>
 </div>
-<div class="section"><h2>24 saatlik para akışı göstergesi</h2><span class="hint">Fiyat değişimi + işlem hacmi</span><button onclick="loadFlowCoins()">↻ Yenile</button></div>
+<details class="market-more"><summary><span>24 saatlik hareketler</span><small>Top 10 yükselen ve düşen</small></summary><div class="section"><h2>24 saatlik para akışı göstergesi</h2><span class="hint">Fiyat değişimi + işlem hacmi</span><button onclick="loadFlowCoins()">↻ Yenile</button></div>
 <div class="grid2" id="flowCoinPanels">
  <div class="card"><b style="color:var(--green)">Top 10 yükselen</b><div class="meta">Pozitif fiyat değişimi ve 24s hacim</div><div id="flowInCoins" class="list"><div class="empty">Veri yükleniyor…</div></div></div>
  <div class="card"><b style="color:var(--red)">Top 10 düşen</b><div class="meta">Negatif fiyat değişimi ve 24s hacim</div><div id="flowOutCoins" class="list"><div class="empty">Veri yükleniyor…</div></div></div>
 </div>
-<div class="card" style="margin-top:10px"><b style="color:var(--green)">Yükseliş potansiyeli · İzleme listesi</b><div class="meta">1 saat, 24 saat ve 7 günlük momentum ile hacme göre puanlanır. Kesin fiyat tahmini değildir.</div><div id="flowRiseCoins" class="list"><div class="empty">Veri yükleniyor…</div></div></div>
-<div class="meta" id="flowCoinUpdated">Kaynak: CoinGecko · Net borsa para girişi/çıkışı değildir; fiyat değişimi ve hacimden türetilen göstergedir.</div>
-<div class="section"><h2>Coin araştırma merkezi</h2><span class="hint">Arama · Grafik · Arz · Piyasa değeri</span></div>
+<details class="market-more"><summary><span>Yükseliş potansiyeli</span><small>İzleme listesi · 10 coin</small></summary><div class="card" style="margin-top:10px"><b style="color:var(--green)">Yükseliş potansiyeli · İzleme listesi</b><div class="meta">1 saat, 24 saat ve 7 günlük momentum ile hacme göre puanlanır. Kesin fiyat tahmini değildir.</div><div id="flowRiseCoins" class="list"><div class="empty">Veri yükleniyor…</div></div></div></details>
+<div class="meta" id="flowCoinUpdated">Kaynak: CoinGecko · Net borsa para girişi/çıkışı değildir; fiyat değişimi ve hacimden türetilen göstergedir.</div></details>
+<details class="market-more"><summary><span>Coin araştırma merkezi</span><small>Arama ve grafik</small></summary><div class="section"><h2>Coin araştırma merkezi</h2><span class="hint">Arama · Grafik · Arz · Piyasa değeri</span></div>
 <div class="card" id="coinExplorer" style="display:grid;gap:10px">
  <div class="toolbar"><input id="coinSearchInput" class="trade-input" style="flex:1;min-width:0" placeholder="Coin ara: Bitcoin, Ethereum, SOL..." autocomplete="off"><button id="coinSearchBtn" onclick="searchCoins()">ARA</button></div>
  <div id="coinSearchResults" class="list"><div class="meta">Coin adı veya sembolü yazıp ara.</div></div>
@@ -261,6 +272,7 @@ header{padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
  </div>
  <div class="meta">Fiyat, piyasa değeri ve arz verileri CoinGecko üzerinden alınır. Bazı coinlerde maksimum arz açıklanmamış olabilir.</div>
 </div>
+</details>
 </section>
 <section class="app-category" id="signals-category"><div class="section" id="signals-heading"><h2>Sinyaller</h2><span class="hint" id="listCaption">Binance + MEXC tüm LONG/SHORT sinyalleri</span><div class="toolbar"><button onclick="scan()">↻ Tara</button></div></div>
 <div class="section" style="margin-top:14px"><h2>Canlı sinyal takip merkezi</h2><span class="hint" id="trackerSummary">Takip verisi bekleniyor</span></div>
