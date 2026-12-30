@@ -57,6 +57,12 @@ main.wrap.compact-view>.view-hidden{display:none!important}
 <div class="stats"><div class="stat"><strong id="nLong" style="color:var(--green)">0</strong><span>LONG fırsatı</span></div><div class="stat"><strong id="nShort" style="color:var(--red)">0</strong><span>SHORT fırsatı</span></div><div class="stat"><strong id="nScan">0</strong><span>Bulutta taranan parite</span></div></div>
 <div class="card" id="cloudPanel" style="margin-top:10px"><div class="qhead"><b>BULUT TARAMASI</b><span id="cloudState">Bağlanıyor…</span></div><div class="meta" id="cloudSummary">Sunucu arka planda MEXC + Binance vadeli piyasalarını tarıyor.</div><div class="meta" id="cloudLeaders" style="margin-top:6px"></div><div class="toolbar" style="margin-top:10px"><button id="scanPauseBtn" onclick="setCloudScanning(false)">Taramayı durdur</button><button id="scanResumeBtn" onclick="setCloudScanning(true)">Taramayı başlat</button></div><div class="meta" id="scanControlStatus" style="margin-top:6px">Tarama kontrolü sunucuya bağlanıyor.</div></div>
 <div class="card" style="margin-top:10px"><b>Güvenli bulut erişimi</b><div class="meta">Sunucu erişim anahtarını buraya gir. Bu anahtar MEXC API anahtarından farklıdır.</div><input id="appToken" class="trade-input" type="password" autocomplete="off" placeholder="Bulut erişim anahtarı"><button style="margin-top:8px" onclick="saveAppToken()">Bağlantı anahtarını kaydet</button><div class="meta" id="appTokenState">Anahtar bu cihazda saklanır.</div></div>
+<div class="section"><h2>24 saatlik para akışı göstergesi</h2><span class="hint">Fiyat değişimi + işlem hacmi</span><button onclick="loadFlowCoins()">↻ Yenile</button></div>
+<div class="grid2" id="flowCoinPanels">
+ <div class="card"><b style="color:var(--green)">İlk 10 yükselen / alım baskısı</b><div class="meta">Pozitif fiyat değişimi ve 24s hacim</div><div id="flowInCoins" class="list"><div class="empty">Veri yükleniyor…</div></div></div>
+ <div class="card"><b style="color:var(--red)">İlk 10 düşen / satış baskısı</b><div class="meta">Negatif fiyat değişimi ve 24s hacim</div><div id="flowOutCoins" class="list"><div class="empty">Veri yükleniyor…</div></div></div>
+</div>
+<div class="meta" id="flowCoinUpdated">Kaynak: CoinGecko · Net borsa para girişi/çıkışı değildir; fiyat değişimi ve hacimden türetilen göstergedir.</div>
 <div class="section"><h2>Coin araştırma merkezi</h2><span class="hint">Arama · Grafik · Arz · Piyasa değeri</span></div>
 <div class="card" id="coinExplorer" style="display:grid;gap:10px">
  <div class="toolbar"><input id="coinSearchInput" class="trade-input" style="flex:1;min-width:0" placeholder="Coin ara: Bitcoin, Ethereum, SOL..." autocomplete="off"><button id="coinSearchBtn" onclick="searchCoins()">ARA</button></div>
@@ -447,6 +453,25 @@ async function loadCoinChart(days,button){
  }catch(e){ctx.clearRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#ffb6c2';ctx.font='15px system-ui';ctx.fillText(e.message,12,30);}
 }
 $('coinSearchInput').addEventListener('keydown',e=>{if(e.key==='Enter')searchCoins();});
+
+/* 24h market flow proxy: rank movers by price change, show their traded volume. */
+async function loadFlowCoins(){
+ const incoming=$('flowInCoins'),outgoing=$('flowOutCoins');
+ if(!incoming||!outgoing)return;
+ incoming.innerHTML='<div class="empty">Piyasa taranıyor…</div>';outgoing.innerHTML='<div class="empty">Piyasa taranıyor…</div>';
+ try{
+  const r=await fetch(cgBase+'/coins/markets?vs_currency=usd&order=volume_desc&per_page=250&page=1&price_change_percentage=24h',{cache:'no-store'});
+  if(!r.ok)throw Error('Piyasa verisi alınamadı (HTTP '+r.status+').');
+  const data=await r.json();
+  const valid=data.filter(c=>Number.isFinite(Number(c.price_change_percentage_24h))&&Number(c.total_volume)>0);
+  const up=valid.filter(c=>c.price_change_percentage_24h>0).sort((a,b)=>b.price_change_percentage_24h-a.price_change_percentage_24h).slice(0,10);
+  const down=valid.filter(c=>c.price_change_percentage_24h<0).sort((a,b)=>a.price_change_percentage_24h-b.price_change_percentage_24h).slice(0,10);
+  const render=(items,el,positive)=>{el.innerHTML=items.length?items.map((c,i)=>'<div class="rowitem"><span><b>'+(i+1)+'. '+safeText(c.name)+'</b><span class="meta"> '+safeText(String(c.symbol||'').toUpperCase())+' · Hacim '+coinUsd(c.total_volume)+'</span></span><b style="color:'+(positive?'var(--green)':'var(--red)')+'">'+(c.price_change_percentage_24h>0?'+':'')+Number(c.price_change_percentage_24h).toFixed(2)+'%</b></div>').join(''):'<div class="empty">Şu an uygun coin bulunamadı.</div>';};
+  render(up,incoming,true);render(down,outgoing,false);
+  $('flowCoinUpdated').textContent='Son güncelleme: '+new Date().toLocaleTimeString('tr-TR')+' · CoinGecko · Net para akışı değil, 24s fiyat değişimi ve hacim göstergesidir.';
+ }catch(e){incoming.innerHTML='<div class="empty">'+safeText(e.message)+'</div>';outgoing.innerHTML='<div class="empty">'+safeText(e.message)+'</div>';}
+}
+document.addEventListener('DOMContentLoaded',()=>{loadFlowCoins();setInterval(loadFlowCoins,300000);});
 
 /* Compact bottom-navigation views: keep the app to one focused screen. */
 function goSection(id){
