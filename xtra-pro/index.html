@@ -254,9 +254,10 @@ header{padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
 <div class="stat"><strong id="nShort" style="color:var(--red)">0</strong><span>SHORT fırsatı</span></div><div class="stat"><strong id="nScan">0</strong><span>Bulutta taranan parite</span></div></div>
 <div class="section"><h2>24 saatlik para akışı göstergesi</h2><span class="hint">Fiyat değişimi + işlem hacmi</span><button onclick="loadFlowCoins()">↻ Yenile</button></div>
 <div class="grid2" id="flowCoinPanels">
- <div class="card"><b style="color:var(--green)">Top 20 yükselen / alım baskısı</b><div class="meta">Pozitif fiyat değişimi ve 24s hacim</div><div id="flowInCoins" class="list"><div class="empty">Veri yükleniyor…</div></div></div>
- <div class="card"><b style="color:var(--red)">Top 20 düşen / satış baskısı</b><div class="meta">Negatif fiyat değişimi ve 24s hacim</div><div id="flowOutCoins" class="list"><div class="empty">Veri yükleniyor…</div></div></div>
+ <div class="card"><b style="color:var(--green)">Top 10 yükselen</b><div class="meta">Pozitif fiyat değişimi ve 24s hacim</div><div id="flowInCoins" class="list"><div class="empty">Veri yükleniyor…</div></div></div>
+ <div class="card"><b style="color:var(--red)">Top 10 düşen</b><div class="meta">Negatif fiyat değişimi ve 24s hacim</div><div id="flowOutCoins" class="list"><div class="empty">Veri yükleniyor…</div></div></div>
 </div>
+<div class="card" style="margin-top:10px"><b style="color:var(--green)">Yükseliş potansiyeli · İzleme listesi</b><div class="meta">1 saat, 24 saat ve 7 günlük momentum ile hacme göre puanlanır. Kesin fiyat tahmini değildir.</div><div id="flowRiseCoins" class="list"><div class="empty">Veri yükleniyor…</div></div></div>
 <div class="meta" id="flowCoinUpdated">Kaynak: CoinGecko · Net borsa para girişi/çıkışı değildir; fiyat değişimi ve hacimden türetilen göstergedir.</div>
 <div class="section"><h2>Coin araştırma merkezi</h2><span class="hint">Arama · Grafik · Arz · Piyasa değeri</span></div>
 <div class="card" id="coinExplorer" style="display:grid;gap:10px">
@@ -666,15 +667,25 @@ async function loadFlowCoins(){
  if(!incoming||!outgoing)return;
  incoming.innerHTML='<div class="empty">Piyasa taranıyor…</div>';outgoing.innerHTML='<div class="empty">Piyasa taranıyor…</div>';
  try{
-  const r=await fetch(cgBase+'/coins/markets?vs_currency=usd&order=volume_desc&per_page=250&page=1&price_change_percentage=24h',{cache:'no-store'});
+  const r=await fetch(cgBase+'/coins/markets?vs_currency=usd&order=volume_desc&per_page=250&page=1&price_change_percentage=1h%2C24h%2C7d',{cache:'no-store'});
   if(!r.ok)throw Error('Piyasa verisi alınamadı (HTTP '+r.status+').');
   const data=await r.json();
   const valid=data.filter(c=>Number.isFinite(Number(c.price_change_percentage_24h))&&Number(c.total_volume)>0);
-  const up=valid.filter(c=>c.price_change_percentage_24h>0).sort((a,b)=>b.price_change_percentage_24h-a.price_change_percentage_24h).slice(0,20);
+  const up=valid.filter(c=>c.price_change_percentage_24h>0).sort((a,b)=>b.price_change_percentage_24h-a.price_change_percentage_24h).slice(0,10);
   const down=valid.filter(c=>c.price_change_percentage_24h<0).sort((a,b)=>a.price_change_percentage_24h-b.price_change_percentage_24h).slice(0,20);
   const render=(items,el,positive)=>{el.innerHTML=items.length?items.map((c,i)=>'<div class="rowitem"><span><b>'+(i+1)+'. '+safeText(c.name)+'</b><span class="meta"> '+safeText(String(c.symbol||'').toUpperCase())+' · Hacim '+coinUsd(c.total_volume)+'</span></span><b style="color:'+(positive?'var(--green)':'var(--red)')+'">'+(c.price_change_percentage_24h>0?'+':'')+Number(c.price_change_percentage_24h).toFixed(2)+'%</b></div>').join(''):'<div class="empty">Şu an uygun coin bulunamadı.</div>';};
+  const candidates=valid.map(c=>{
+   const h1=Number(c.price_change_percentage_1h_in_currency??0),d1=Number(c.price_change_percentage_24h??0),d7=Number(c.price_change_percentage_7d_in_currency??0);
+   const vol=Number(c.total_volume)||0,cap=Number(c.market_cap)||0;
+   const volRatio=cap>0?vol/cap:0;
+   const score=Math.max(0,Math.min(100,Math.round(50+Math.max(-12,Math.min(12,h1))*1.5+Math.max(-18,Math.min(18,d1))*0.9+Math.max(-25,Math.min(25,d7))*0.55+Math.min(12,volRatio*120))));
+   return {...c,_riseScore:score,_h1:h1,_d7:d7};
+  }).filter(c=>c._h1>0&&c.price_change_percentage_24h>0&&c._d7>0)
+    .sort((a,b)=>b._riseScore-a._riseScore).slice(0,10);
+  const riseEl=$('flowRiseCoins');
+  if(riseEl)riseEl.innerHTML=candidates.length?candidates.map((c,i)=>'<div class="rowitem"><span><b>'+(i+1)+'. '+safeText(c.name)+'</b><span class="meta"> '+safeText(String(c.symbol||'').toUpperCase())+' · 1s '+(c._h1>=0?'+':'')+c._h1.toFixed(2)+'% · 7g '+(c._d7>=0?'+':'')+c._d7.toFixed(2)+'%</span></span><b style="color:var(--green)">'+c._riseScore+'/100</b></div>').join(''):'<div class="empty">Şu an tüm yükseliş koşullarını karşılayan coin yok.</div>';
   render(up,incoming,true);render(down,outgoing,false);
-  $('flowCoinUpdated').textContent='Son güncelleme: '+new Date().toLocaleTimeString('tr-TR')+' · CoinGecko · Net para akışı değil, 24s fiyat değişimi ve hacim göstergesidir.';
+  $('flowCoinUpdated').textContent='Son güncelleme: '+new Date().toLocaleTimeString('tr-TR')+' · CoinGecko · Yükseliş puanı 1s/24s/7g momentum ve hacim göstergesidir; tahmin garantisi değildir.';
  }catch(e){incoming.innerHTML='<div class="empty">'+safeText(e.message)+'</div>';outgoing.innerHTML='<div class="empty">'+safeText(e.message)+'</div>';}
 }
 document.addEventListener('DOMContentLoaded',()=>{loadFlowCoins();setInterval(loadFlowCoins,300000);});
