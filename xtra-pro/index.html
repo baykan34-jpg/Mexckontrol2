@@ -699,28 +699,5 @@ function goSection(id){
 document.addEventListener('DOMContentLoaded',()=>goSection('market'));
 
 
-/* Place live signals directly below the market summary; move server controls to Settings. */
-(function arrangeTerminal(){
- const root=document.querySelector('main.wrap');
- const stats=root&&root.querySelector('.stats');
- if(!root||!stats)return;
- const signalHead=document.getElementById('signals-heading');
- const trackerHead=document.getElementById('trackerSummary')?.closest('.section');
- const tracker=document.getElementById('signalTracker');
- const trackerHint=tracker?.nextElementSibling;
- const tabs=root.querySelector('.tabs');
- const signalList=document.getElementById('signals');
- const signalBlock=document.createElement('section');
- signalBlock.id='liveSignalCockpit';
- signalBlock.style.marginTop='3px';
- [signalHead,trackerHead,tracker,trackerHint,tabs,signalList].forEach(node=>{if(node)signalBlock.appendChild(node);});
- stats.insertAdjacentElement('afterend',signalBlock);
- const settingsHead=document.getElementById('settings');
- const settingsCard=settingsHead?.nextElementSibling;
- const cloud=document.getElementById('cloudPanel');
- const access=document.getElementById('cloudAccessCard');
- if(settingsCard){if(cloud)settingsCard.insertAdjacentElement('afterend',cloud);if(access)cloud?.insertAdjacentElement('afterend',access);}
- const top=document.querySelector('.bottom-nav button');
- if(top)top.classList.add('active');
-})();
+/* Safe fallback: keep the original DOM order so WebView always renders all panels. */
 </script></body></html>
