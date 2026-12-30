@@ -291,6 +291,7 @@ header{padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
  </div>
  <div class="grid2">
   <label class="hint">Giriş fiyatı (USDT)<input id="tradeEntry" type="number" step="any" inputmode="decimal" placeholder="İstediğin fiyat" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"></label>
+  <div class="hint" id="tradeLivePrice" style="grid-column:1/-1;color:var(--green)">Canlı fiyat seçilen parite için gösterilir.</div>
   <label class="hint">Teminat (USDT)<input id="tradeMargin" type="number" step="any" inputmode="decimal" value="50" max="50" style="display:block;width:100%;margin-top:5px;padding:11px;background:#0b1420;color:#edf4ff;border:1px solid #29405a;border-radius:9px"></label>
  </div>
  <div class="grid2">
@@ -381,6 +382,48 @@ function save(){localStorage.setItem('xtraPaper',JSON.stringify(paper));renderPa
 function latestPrice(exchange,symbol){let live=tickerPrices[exchange]?.[symbol];if(Number.isFinite(live)&&live>0)return live;let arr=data[exchange]||[];let x=arr.find(v=>v.symbol===symbol);if(x)return x.price;if(exchange==='binance'&&symbol==='BTCUSDT'&&marketInfo.binance)return Number(marketInfo.binance.lastPrice);if(exchange==='mexc'&&symbol==='BTC_USDT'&&marketInfo.mexc)return Number(marketInfo.mexc.lastPrice||marketInfo.mexc.fairPrice);return null}
 function updateTradePreview(){let lev=Number($('tradeLeverage').value||1),margin=Number($('tradeMargin').value||0);$('tradeNotional').textContent=fmt(lev*margin)+' USDT';let ex=$('tradeExchange').value,sym=$('tradeSymbol').value.trim().toUpperCase();let p=latestPrice(ex,sym);$('tradeHint').textContent=p?'Anlık referans fiyatı: '+fmt(p)+' USDT · Emir sadece simülasyona kaydedilir.':'Teminat × kaldıraç. Coin verisi taramada bulunursa anlık fiyat gösterilir.'}
 function populateCoins(){let symbols=[...new Set([...data.binance.map(x=>x.symbol),...data.mexc.map(x=>x.symbol)])].sort();$('coinOptions').innerHTML=symbols.map(x=>'<option value="'+x+'"></option>').join('');updateTradePreview()}
+async function preparePotentialCoinTrade(rawSymbol,coinName){
+ const base=String(rawSymbol||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+ if(!base){alert('Coin sembolü okunamadı.');return}
+ const binSymbol=base.endsWith('USDT')?base:base+'USDT';
+ const mexSymbol=base.endsWith('USDT')?base.slice(0,-4)+'_USDT':base+'_USDT';
+ goSection('paper-trade');
+ $('tradeSymbol').value=mexSymbol;
+ $('tradeSide').value='LONG';
+ $('tradeEntry').value='';
+ const hint=$('tradeHint');hint.textContent=coinName+' için canlı vadeli fiyat alınıyor…';
+ $('tradeLivePrice')?.replaceChildren(document.createTextNode('Fiyat alınıyor…'));
+ let ex=null,price=null;
+ try{
+  const cachedM=latestPrice('mexc',mexSymbol);
+  const cachedB=latestPrice('binance',binSymbol);
+  if(Number.isFinite(cachedM)&&cachedM>0){ex='mexc';price=cachedM}
+  else if(Number.isFinite(cachedB)&&cachedB>0){ex='binance';price=cachedB}
+  if(!price){
+   const [mr,br]=await Promise.allSettled([
+    fetch('https://api.mexc.com/api/v1/contract/ticker',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('MEXC '+r.status);return r.json()}),
+    fetch('https://fapi.binance.com/fapi/v1/ticker/price?symbol='+encodeURIComponent(binSymbol),{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Binance '+r.status);return r.json()})
+   ]);
+   if(mr.status==='fulfilled'&&Array.isArray(mr.value?.data)){
+    const item=mr.value.data.find(x=>String(x.symbol||'').toUpperCase()===mexSymbol);
+    const p=Number(item?.lastPrice||item?.fairPrice||item?.indexPrice);
+    if(p>0){ex='mexc';price=p;tickerPrices.mexc[mexSymbol]=p}
+   }
+   if(!price&&br.status==='fulfilled'){
+    const p=Number(br.value?.price);
+    if(p>0){ex='binance';price=p;tickerPrices.binance[binSymbol]=p}
+   }
+  }
+ }catch(e){console.warn('Live price lookup failed',e)}
+ if(!price){hint.textContent='Canlı vadeli fiyat alınamadı. Sanal pozisyon açılmadı.';$('tradeLivePrice')?.replaceChildren(document.createTextNode('Fiyat alınamadı · Yeniden dene'));alert(coinName+' için canlı vadeli fiyat alınamadı. Biraz sonra tekrar dene.');return}
+ $('tradeExchange').value=ex;
+ $('tradeSymbol').value=ex==='mexc'?mexSymbol:binSymbol;
+ $('tradeEntry').value=String(price);
+ updateTradePreview();
+ $('tradeLivePrice')?.replaceChildren(document.createTextNode('CANLI '+ex.toUpperCase()+' fiyatı: '+fmt(price)+' USDT · '+new Date().toLocaleTimeString('tr-TR')));
+ hint.textContent=coinName+' · Canlı '+ex.toUpperCase()+' fiyatı alındı. Teminatı ve kaldıraç ayarını kontrol edip sanal pozisyon açabilirsin.';
+ $('tradeMargin').focus({preventScroll:true});
+}
 function openManualTrade(){let ex=$('tradeExchange').value,sym=$('tradeSymbol').value.trim().toUpperCase(),side=$('tradeSide').value,entry=Number($('tradeEntry').value),margin=Number($('tradeMargin').value),lev=Number($('tradeLeverage').value),stop=Number($('tradeStop').value)||null,target=Number($('tradeTarget').value)||null;if(!sym||!Number.isFinite(entry)||entry<=0||!Number.isFinite(margin)||margin<=0||!Number.isFinite(lev)||lev<1||lev>125){alert('Coin, geçerli giriş fiyatı, teminat ve 1–125 arası kaldıraç gir.');return}let live=latestPrice(ex,sym);if(!Number.isFinite(live)||live<=0){alert('Bu parite için güncel borsa fiyatı alınamadı. Fiyat gelmeden sanal işlem açılmadı.');return}if(Math.abs(entry-live)/live>0.10){$('tradeEntry').value=String(live);alert('Giriş fiyatı canlı piyasa fiyatından %10’dan fazla farklı. Yanlış fiyatla işlem açılmadı. Güncel fiyat giriş alanına yazıldı; kontrol edip yeniden dene.');return}if(margin>paper.balance){alert('Yetersiz sanal bakiye. Kullanılabilir: '+fmt(paper.balance)+' USDT');return}if(stop&&((side==='LONG'&&stop>=entry)||(side==='SHORT'&&stop<=entry))){alert('Stop fiyatı işlem yönüne uygun değil.');return}if(target&&((side==='LONG'&&target<=entry)||(side==='SHORT'&&target>=entry))){alert('Hedef fiyatı işlem yönüne uygun değil.');return}let notional=margin*lev,qty=notional/entry;paper.balance-=margin;paper.positions.push({symbol:sym,exchange:ex,side,entry,margin,leverage:lev,notional,qty,stop,target,opened:new Date().toISOString()});save();$('tradeSymbol').value='';$('tradeEntry').value='';$('tradeStop').value='';$('tradeTarget').value='';alert('Sanal '+side+' pozisyon açıldı. Gerçek emir gönderilmedi.')}
 function markPnl(p){let price=latestPrice(p.exchange,p.symbol);if(!Number.isFinite(price)||price<=0||extremePriceMismatch(price,p.entry))return {price:null,pnl:0,anomaly:true};let direction=p.side==='LONG'?1:-1;let pnl=p.qty*(price-p.entry)*direction;return Number.isFinite(pnl)?{price,pnl,anomaly:false}:{price:null,pnl:0,anomaly:true}}
 function renderPaper(){$('balance').textContent=fmt(paper.balance)+' USDT';$('openCount').textContent=paper.positions.length+' açık pozisyon';$('positions').innerHTML=paper.positions.length?paper.positions.map((p,i)=>{let m=markPnl(p),pnl=m.pnl;return '<div class="rowitem"><div><div class="coin">'+p.symbol+' <span class="exchange">'+p.exchange.toUpperCase()+'</span></div><div class="meta">'+p.side+' · '+p.leverage+'x · Giriş '+fmt(p.entry)+' · Teminat '+fmt(p.margin)+' USDT</div><div class="meta">Nominal '+fmt(p.notional)+' USDT · '+(m.anomaly?'FİYAT UYUŞMAZLIĞI · K/Z HESAPLANMADI':(m.price?'Anlık '+fmt(m.price):'Fiyat bekleniyor'))+'</div><div class="meta">Stop '+(p.stop?fmt(p.stop):'—')+' · Hedef '+(p.target?fmt(p.target):'—')+'</div><div class="meta" style="color:'+(pnl>=0?'var(--green)':'var(--red)')+'">Açık K/Z: '+(m.anomaly?'— (fiyat doğrulanmadı)':(pnl>=0?'+':'')+fmt(pnl)+' USDT')+'</div></div><button onclick="closePaper('+i+')">Pozisyonu kapat</button></div>'}).join(''):'<div class="empty">Henüz sanal işlem yok.</div>';$('historyCount').textContent=paper.history.length+' kapanan işlem';$('paperHistory').innerHTML=paper.history.length?paper.history.map(h=>'<div class="rowitem"><div><div class="coin">'+h.symbol+' · '+h.side+' <span class="exchange">'+h.reason+'</span></div><div class="meta">Giriş '+fmt(h.entry)+' · Çıkış '+fmt(h.exit)+' · '+h.leverage+'x · '+new Date(h.closed).toLocaleString('tr-TR')+'</div><div class="meta" style="color:'+(h.pnl>=0?'var(--green)':'var(--red)')+'">Gerçekleşen K/Z: '+(extremePriceMismatch(h.entry,h.exit)?'GEÇERSİZ · FİYAT UYUŞMAZLIĞI':(h.pnl>=0?'+':'')+fmt(h.pnl)+' USDT')+'</div></div></div>').join(''):'<div class="empty">Henüz kapanan sanal işlem yok.</div>';updateTradePreview()}
@@ -691,7 +734,7 @@ async function loadFlowCoins(){
   }).filter(c=>c._h1>0&&c.price_change_percentage_24h>0&&c._d7>0)
     .sort((a,b)=>b._riseScore-a._riseScore).slice(0,10);
   const riseEl=$('flowRiseCoins');
-  if(riseEl)riseEl.innerHTML=candidates.length?candidates.map((c,i)=>'<div class="rowitem"><span><b>'+(i+1)+'. '+safeText(c.name)+'</b><span class="meta"> '+safeText(String(c.symbol||'').toUpperCase())+' · 1s '+(c._h1>=0?'+':'')+c._h1.toFixed(2)+'% · 7g '+(c._d7>=0?'+':'')+c._d7.toFixed(2)+'%</span></span><b style="color:var(--green)">'+c._riseScore+'/100</b></div>').join(''):'<div class="empty">Şu an tüm yükseliş koşullarını karşılayan coin yok.</div>';
+  if(riseEl)riseEl.innerHTML=candidates.length?candidates.map((c,i)=>'<button type="button" class="rowitem" style="width:100%;text-align:left;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px" onclick="preparePotentialCoinTrade(\''+safeText(String(c.symbol||'').toUpperCase())+'\',\''+safeText(String(c.name||''))+'\')"><span><b>'+(i+1)+'. '+safeText(c.name)+'</b><span class="meta"> '+safeText(String(c.symbol||'').toUpperCase())+' · 1s '+(c._h1>=0?'+':'')+c._h1.toFixed(2)+'% · 7g '+(c._d7>=0?'+':'')+c._d7.toFixed(2)+'%</span><span class="meta" style="color:var(--green)">Dokun · Sanal işlem alanına git</span></span><b style="color:var(--green);white-space:nowrap">'+c._riseScore+'/100</b></button>').join(''):'<div class="empty">Şu an tüm yükseliş koşullarını karşılayan coin yok.</div>';
   render(up,incoming,true);render(down,outgoing,false);
   $('flowCoinUpdated').textContent='Son güncelleme: '+new Date().toLocaleTimeString('tr-TR')+' · CoinGecko · Yükseliş puanı 1s/24s/7g momentum ve hacim göstergesidir; tahmin garantisi değildir.';
  }catch(e){incoming.innerHTML='<div class="empty">'+safeText(e.message)+'</div>';outgoing.innerHTML='<div class="empty">'+safeText(e.message)+'</div>';}
