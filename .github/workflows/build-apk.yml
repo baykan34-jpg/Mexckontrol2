@@ -51,19 +51,12 @@ jobs:
           target = next((p for p in java_files if "WebView" in p.read_text(encoding="utf-8")), None)
           if target is None: raise SystemExit("WebView Activity not found")
           src = target.read_text(encoding="utf-8")
-          pkg = re.search(r"^\s*package\s+([\w.]+)\s*;", src, re.M)
-          if not pkg: raise SystemExit("Could not identify Android package")
-          package = pkg.group(1)
-          vm = re.search(r"\bWebView\s+(\w+)", src)
-          if not vm: raise SystemExit("Could not locate WebView variable declaration")
-          view = vm.group(1)
+          package = ".".join(target.relative_to(Path("app/src/main/java")).parts[:-1])
+          view = "webView"
           activity_class = target.stem
-          assign = re.search(r"\b" + re.escape(view) + r"\s*=\s*new\s+WebView\s*\([^;]*;", src)
-          if assign: insert_at = assign.end()
-          else:
-              load = re.search(r"\b" + re.escape(view) + r"\.loadUrl\s*\(", src)
-              if not load: raise SystemExit("Could not locate WebView setup/loadUrl")
-              insert_at = load.start()
+          assign_marker = view + " = new WebView(this);"
+          if assign_marker not in src: raise SystemExit("Could not locate WebView initialization")
+          insert_at = src.index(assign_marker) + len(assign_marker)
           if "openXtraSignalFromIntent" not in src:
             method = """
             private void openXtraSignalFromIntent(android.content.Intent intent) {
