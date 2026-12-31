@@ -1183,6 +1183,44 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             self.send_json({"ok":False,"orders_enabled":False,"order_sent":False,"error":str(e)[:120]})
     def do_GET(self):
+        # Public read-only market-data proxy. Keeps exchange API access on the cloud
+        # worker so Android WebView/browser CORS restrictions cannot blank the dashboard.
+        parsed=urllib.parse.urlsplit(self.path)
+        if parsed.path=="/api/market/tickers":
+            try:
+                exchange=(urllib.parse.parse_qs(parsed.query).get("exchange",[""])[0]).lower()
+                if exchange=="binance":
+                    payload=get_json("https://fapi.binance.com/fapi/v1/ticker/24hr",timeout=12)
+                elif exchange=="mexc":
+                    payload=get_json("https://api.mexc.com/api/v1/contract/ticker",timeout=15)
+                else:
+                    self.send_json({"ok":False,"error":"INVALID_EXCHANGE"}); return
+                self.send_json(payload)
+            except Exception as exc:
+                self.send_json({"ok":False,"error":"MARKET_TICKER_UPSTREAM_FAILED","detail":str(exc)[:100]})
+            return
+        if parsed.path=="/api/market/klines":
+            try:
+                q=urllib.parse.parse_qs(parsed.query)
+                exchange=q.get("exchange",[""])[0].lower()
+                symbol=q.get("symbol",[""])[0].upper()
+                if not symbol or len(symbol)>40 or not all(ch.isalnum() or ch=="_" for ch in symbol):
+                    raise ValueError("INVALID_SYMBOL")
+                if exchange=="binance":
+                    interval=q.get("interval",["15m"])[0]
+                    if interval not in ("1m","5m","15m","30m","1h","4h","1d"): raise ValueError("INVALID_INTERVAL")
+                    params=urllib.parse.urlencode({"symbol":symbol,"interval":interval,"limit":100})
+                    payload=get_json("https://fapi.binance.com/fapi/v1/klines?"+params,timeout=12)
+                elif exchange=="mexc":
+                    interval=q.get("interval",["Min15"])[0]
+                    if interval not in ("Min1","Min5","Min15","Min30","Min60","Hour4","Day1"): raise ValueError("INVALID_INTERVAL")
+                    payload=get_json("https://api.mexc.com/api/v1/contract/kline/"+urllib.parse.quote(symbol,safe="_")+"?"+urllib.parse.urlencode({"interval":interval}),timeout=12)
+                else:
+                    raise ValueError("INVALID_EXCHANGE")
+                self.send_json(payload)
+            except Exception as exc:
+                self.send_json({"ok":False,"error":"MARKET_KLINES_UPSTREAM_FAILED","detail":str(exc)[:100]})
+            return
         if self.path=="/health":
             self.send_json({"ok":True,"service":"xtra-trade-pro","worker":"market_scanner","orders_enabled":False}); return
         if self.path=="/api/mexc/connection":
