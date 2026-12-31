@@ -57,9 +57,7 @@ jobs:
           vm = re.search(r"\bWebView\s+(\w+)", src)
           if not vm: raise SystemExit("Could not locate WebView variable declaration")
           view = vm.group(1)
-          cm = re.search("class +([A-Za-z_][A-Za-z0-9_]*)", src)
-          if not cm: raise SystemExit("Could not identify Activity class")
-          activity_class = cm.group(1)
+          activity_class = target.stem
           assign = re.search(r"\b" + re.escape(view) + r"\s*=\s*new\s+WebView\s*\([^;]*;", src)
           if assign: insert_at = assign.end()
           else:
