@@ -763,6 +763,8 @@ document.addEventListener('DOMContentLoaded',()=>{loadFlowCoins();setInterval(lo
 /* The category navigation is defined once above; do not override it here. */
 
 async function startAppUpdate(){const el=document.getElementById('appUpdateStatus');if(el)el.textContent='Son sürüm bağlantısı hazırlanıyor…';try{if(window.XtraNotifications&&typeof XtraNotifications.openUpdate==='function'){if(el)el.textContent='Android indirme ekranı açılıyor…';XtraNotifications.openUpdate();return;}const url='https://github.com/baykan34-jpg/Mexckontrol2/releases/latest/download/app-debug.apk';window.location.href=url;if(el)el.textContent='Güncelleme indirme bağlantısı açıldı.';}catch(e){if(el)el.textContent='Güncelleme açılamadı. İnternet bağlantısını kontrol et.';}}
+// Explicit user request: auto-start cloud market scanning on app launch when the device token is already saved. Scanner only; no exchange orders.
+if(getAppToken()){setCloudScanning(true);}else{$('scanControlStatus').textContent='Bot taramasını etkinleştirmek için bulut erişim anahtarını kaydet.';}
 </script></body></html>
 <style>
 /* Compact, readable signal list */
@@ -770,4 +772,26 @@ async function startAppUpdate(){const el=document.getElementById('appUpdateStatu
 .signal-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:5px 0 10px;padding:0}.signal-tabs .tab{min-height:40px;font-size:12px}
 #signals{gap:7px}#signals .signal-compact{min-height:66px;padding:11px 13px;grid-template-columns:minmax(0,1fr) auto;align-items:center}#signals .signal-compact .coin{font-size:13px}#signals .signal-compact .meta{font-size:10px;margin-top:3px}#signals .signal-compact .signal{min-width:60px}#signals .signal-compact .pct{font-size:12px;margin-top:4px}
 .signal-advanced{margin-top:14px}.signal-advanced>summary{padding:13px 14px}.signal-advanced .section{margin-top:14px}
+</style>
+
+<style>
+/* XTRA premium institutional palette: midnight navy, electric blue, restrained emerald */
+:root{--bg:#050b14;--panel:#0b1725;--panel2:#102338;--line:#1c3852;--muted:#91a8bd;--text:#eef6ff;--green:#35e6ad;--red:#ff647b;--blue:#36b8ff;--gold:#f4c96b}
+body{background:radial-gradient(ellipse at 50% -22%,#12365a 0,transparent 50%),#050b14;color:var(--text)}
+header{background:rgba(5,12,22,.97);border-bottom:1px solid #1d4564;box-shadow:0 10px 30px #0006}
+.brand b{color:#43c7ff}
+.live{background:#092a34;border-color:#167b88;color:#65e5ed;box-shadow:0 0 16px #19b9d322}
+.quote,.card,.stat,.rowitem,.detail{background:linear-gradient(145deg,#102338,#091522);border-color:#1c3d59;box-shadow:0 8px 26px #0005}
+.quote{border-color:#245477}
+.tab,button{background:#102338;border-color:#24445f;color:#d0e2f2}
+.tab.active,.bottom-nav button.active{background:linear-gradient(145deg,#0c4770,#102b45);border-color:#168fd0;color:#8be0ff;box-shadow:inset 0 0 0 1px #1a78ad,0 0 16px #138ac52b}
+.bottom-nav{background:rgba(5,13,23,.97);border-top:1px solid #1b3b56;box-shadow:0 -10px 30px #0006}
+.bottom-nav button{color:#91a8bd}
+.signal.long{background:#0b382f;color:#55e9b5}.signal.short{background:#421d2a;color:#ff8294}
+.sim{background:linear-gradient(145deg,#0b2a37,#0a1b27);border-color:#17617a}
+.trade-input,select,input{background:#081522;color:var(--text);border-color:#244a68}
+.metric,canvas{background:#081522;border-color:#1e3c55}
+#cloudPanel{border-color:#176c87;background:linear-gradient(145deg,#102c3d,#091725)}
+#scanResumeBtn{background:linear-gradient(145deg,#075c55,#0b3c43);border-color:#1aa98e;color:#8affd8}
+#scanPauseBtn{background:#182638;border-color:#344c64}
 </style>
