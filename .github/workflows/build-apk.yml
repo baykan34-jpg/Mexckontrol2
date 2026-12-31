@@ -23,12 +23,14 @@ jobs:
       - name: Apply XTRA TRADE PRO dashboard
         run: |
           mkdir -p app/src/main/assets
+          sed -i "s/v375/v${GITHUB_RUN_NUMBER}/g" xtra-pro/index.html
           cp xtra-pro/index.html app/src/main/assets/index.html
       - name: Add native Android notifications and background emergency monitor
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
+import os
           import xml.etree.ElementTree as ET
 
           ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
@@ -41,11 +43,11 @@ jobs:
                   p = ET.Element("uses-permission"); p.set(ns+"name", permission); root.insert(0,p)
           app = root.find("application")
           if app is None: raise SystemExit("Manifest application missing")
-          app.set(ns+"label", "XTRA TRADE PRO 338")
+          app.set(ns+"label", "XTRA TRADE PRO " + os.environ.get("GITHUB_RUN_NUMBER", "BUILD"))
           for activity in app.findall("activity"):
               filters = activity.findall("intent-filter")
               if any(any(a.get(ns+"name") == "android.intent.action.MAIN" for a in flt.findall("action")) and any(c.get(ns+"name") == "android.intent.category.LAUNCHER" for c in flt.findall("category")) for flt in filters):
-                  activity.set(ns+"label", "XTRA TRADE PRO 338")
+                  activity.set(ns+"label", "XTRA TRADE PRO " + os.environ.get("GITHUB_RUN_NUMBER", "BUILD"))
           app.set(ns+"usesCleartextTraffic", "true")
           java_files = list(Path("app/src/main/java").rglob("*.java"))
           target = next((p for p in java_files if "WebView" in p.read_text(encoding="utf-8")), None)
