@@ -38,7 +38,7 @@ jobs:
           tree = ET.parse(manifest)
           root = tree.getroot()
           ns = "{http://schemas.android.com/apk/res/android}"
-          for permission in ["android.permission.INTERNET", "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.QUERY_ALL_PACKAGES"]:
+          for permission in ["android.permission.INTERNET", "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED"]:
               if not any(e.tag == "uses-permission" and e.get(ns+"name") == permission for e in root):
                   p = ET.Element("uses-permission"); p.set(ns+"name", permission); root.insert(0,p)
           app = root.find("application")
