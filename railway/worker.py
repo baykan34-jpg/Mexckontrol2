@@ -253,11 +253,8 @@ def monitor_mexc_positions_cloud():
 
 
 def auto_execute_mexc_signals(scan_result):
-    """Opt-in automatic MEXC execution. Fail-closed unless every live switch is enabled."""
-    if os.environ.get("XTRA_AUTO_EXECUTION","").strip() != "1":
-        return {"enabled":False,"submitted":0,"reason":"AUTO_EXECUTION_ENV_DISABLED"}
-    if os.environ.get("XTRA_LIVE_TRADING","").strip() != "1" or not get_live_order_switch():
-        return {"enabled":False,"submitted":0,"reason":"LIVE_ORDER_SWITCHES_DISABLED"}
+    """Automatic signal execution is intentionally disabled; execution requires an explicit user-confirmed app request."""
+    return {"enabled":False,"submitted":0,"reason":"MANUAL_USER_CONFIRMATION_REQUIRED"}
     if not isinstance(scan_result,dict):
         return {"enabled":False,"submitted":0,"reason":"INVALID_SCAN_RESULT"}
     margin=float(os.environ.get("XTRA_AUTO_MARGIN_USDT","25"))
@@ -309,10 +306,7 @@ def scan_loop():
                 print("[scanner] "+name+" started",flush=True)
                 result=fn()
                 with LOCK: STATE["exchanges"][name]=result
-                if name=="mexc":
-                    auto_result=auto_execute_mexc_signals(result)
-                    if auto_result.get("enabled"):
-                        print("[auto-exec] "+json.dumps(auto_result,separators=(",",":")),flush=True)
+                # Scanning only: never submit live orders from background signal discovery.
                 print("[scanner] "+name+" complete scanned="+str(result.get("scanned",0))+" total="+str(result.get("contracts_total",0))+" failed="+str(result.get("failed",0))+" signals="+str(result.get("signals",0)),flush=True)
             except Exception as e:
                 message=name+": "+str(e)[:180]
