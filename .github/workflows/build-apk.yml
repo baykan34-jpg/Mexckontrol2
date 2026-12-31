@@ -82,7 +82,7 @@ jobs:
             """
             method = method.replace("WEBVIEW", view)
             src = src[:src.rfind("}")] + method + chr(10) + src[src.rfind("}"):]
-            load_match = re.search(r"\\b" + re.escape(view) + r"\\.loadUrl\\s*\\([^;]*;", src)
+            load_match = re.search(re.escape(view) + r"\\.loadUrl\\s*\\([^;]*;", src)
             if load_match:
                 src = src[:load_match.end()] + chr(10) + "        openXtraSignalFromIntent(getIntent());" + src[load_match.end():]
             target.write_text(src, encoding="utf-8")
