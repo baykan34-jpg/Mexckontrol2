@@ -150,8 +150,10 @@ def submit_market_entry(symbol, side, volume, leverage=10, position_mode=1, exte
 
 def place_position_tpsl(position_id, volume, stop_loss, take_profit):
     """Attach market TP and SL to a specific, already-open position."""
-    if not live_trading_enabled():
-        raise MexcExecutionError("LIVE_TRADING_DISABLED")
+    # Narrow manual-position protection gate; never enables market entries or closes.
+    if (os.environ.get("XTRA_MANUAL_TPSL_ENABLED", "").strip() != "1"
+            and not live_trading_enabled()):
+        raise MexcExecutionError("MANUAL_TPSL_DISABLED")
     if int(position_id) <= 0 or float(volume) <= 0:
         raise MexcExecutionError("INVALID_POSITION")
     if float(stop_loss) <= 0 or float(take_profit) <= 0:
