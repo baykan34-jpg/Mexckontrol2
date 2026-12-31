@@ -450,7 +450,7 @@ def mexc_contract_sizing(symbol, margin_usdt=25, leverage=10):
     """Read-only contract validation and conservative market-order volume estimate."""
     from decimal import Decimal, ROUND_DOWN
     # Futures metadata uses the dedicated contract API host.
-    meta=get_json("https://contract.mexc.com/api/v1/contract/detail?"+urlencode({"symbol":symbol}))
+    meta=get_json("https://contract.mexc.com/api/v1/contract/detail/country?"+urlencode({"symbol":symbol}))
     if not meta.get("success"): raise RuntimeError("MEXC_CONTRACT_METADATA_FAILED")
     item=meta.get("data")
     if isinstance(item,list): item=next((x for x in item if x.get("symbol")==symbol),None)
