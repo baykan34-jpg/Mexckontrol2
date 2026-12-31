@@ -252,6 +252,43 @@ def monitor_mexc_positions_cloud():
     return {"checked":len(positions),"alerts":alerts,"status":"OK"}
 
 
+def auto_execute_mexc_signals(scan_result):
+    """Opt-in automatic MEXC execution. Fail-closed unless every live switch is enabled."""
+    if os.environ.get("XTRA_AUTO_EXECUTION","").strip() != "1":
+        return {"enabled":False,"submitted":0,"reason":"AUTO_EXECUTION_ENV_DISABLED"}
+    if os.environ.get("XTRA_LIVE_TRADING","").strip() != "1" or not get_live_order_switch():
+        return {"enabled":False,"submitted":0,"reason":"LIVE_ORDER_SWITCHES_DISABLED"}
+    if not isinstance(scan_result,dict):
+        return {"enabled":False,"submitted":0,"reason":"INVALID_SCAN_RESULT"}
+    margin=float(os.environ.get("XTRA_AUTO_MARGIN_USDT","25"))
+    if not (0 < margin <= MAX_MARGIN_USDT):
+        disable_live_orders("AUTO_MARGIN_OUT_OF_RANGE")
+        return {"enabled":False,"submitted":0,"reason":"AUTO_MARGIN_OUT_OF_RANGE"}
+    submitted=[]; skipped=[]
+    for sig in (scan_result.get("longs",[]) + scan_result.get("shorts",[])):
+        if not isinstance(sig,dict) or int(sig.get("score") or 0)<85: continue
+        symbol=str(sig.get("symbol") or "").upper(); side=str(sig.get("side") or "").upper()
+        try: entry=float(sig.get("price") or 0)
+        except (TypeError,ValueError): continue
+        if not symbol.endswith("_USDT") or entry<=0 or side not in ("LONG","SHORT"): continue
+        stop=entry*(0.997 if side=="LONG" else 1.003)
+        target=entry*(1.006 if side=="LONG" else 0.994)
+        bucket=datetime.now(timezone.utc).strftime("%Y%m%d%H")
+        idem="auto:mexc:"+symbol+":"+side+":"+bucket
+        try:
+            check=trade_preflight({"symbol":symbol,"side":side,"margin":margin,"leverage":MAX_LEVERAGE,"stop_loss":stop,"take_profit":target})
+            if not check.get("ok"):
+                skipped.append({"symbol":symbol,"reason":check.get("error","PREFLIGHT_FAILED")}); continue
+            intent,created=create_trade_intent(symbol,side,idem,margin,MAX_LEVERAGE,stop,target)
+            if intent.get("status")=="AWAITING_CONFIRMATION": intent=transition_trade_intent(intent["id"],"PREFLIGHTED")
+            result=execute_preflighted_trade_intent(intent["id"])
+            submitted.append({"symbol":symbol,"side":side,"status":result.get("status"),"order_sent":bool(result.get("order_sent"))})
+            if result.get("status") in ("UNPROTECTED_POSITION","PARTIAL_ORDER_CANCEL_HANDLER_MISSING","PARTIAL_ORDER_CANCEL_NOT_VERIFIED","PARTIAL_ORDER_CANCEL_ERROR"):
+                disable_live_orders("AUTO_EXECUTION_PROTECTION_OR_PARTIAL_FILL_FAILURE"); break
+        except Exception as exc:
+            skipped.append({"symbol":symbol,"reason":str(exc)[:100]})
+    return {"enabled":True,"submitted":sum(1 for x in submitted if x["order_sent"]),"results":submitted[:20],"skipped":skipped[:20]}
+
 def scan_loop():
     while True:
         with LOCK:
@@ -272,6 +309,10 @@ def scan_loop():
                 print("[scanner] "+name+" started",flush=True)
                 result=fn()
                 with LOCK: STATE["exchanges"][name]=result
+                if name=="mexc":
+                    auto_result=auto_execute_mexc_signals(result)
+                    if auto_result.get("enabled"):
+                        print("[auto-exec] "+json.dumps(auto_result,separators=(",",":")),flush=True)
                 print("[scanner] "+name+" complete scanned="+str(result.get("scanned",0))+" total="+str(result.get("contracts_total",0))+" failed="+str(result.get("failed",0))+" signals="+str(result.get("signals",0)),flush=True)
             except Exception as e:
                 message=name+": "+str(e)[:180]
