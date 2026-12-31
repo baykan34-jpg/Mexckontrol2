@@ -1049,15 +1049,18 @@ def execute_preflighted_trade_intent(intent_id):
             mark_filled=mark_filled,
             mark_protected=mark_protected,
             cancel_entry=lambda symbol,oid:live_execution.cancel_order_by_external_oid(symbol,oid),
-            on_unprotected=lambda **kw:emergency_close_unprotected_position(**kw),
+            # Protective failure is alert-only. Never submit a second live order
+            # (including an emergency close) without a separate user confirmation.
+            on_unprotected=lambda **kw:trigger_unprotected_position_alert(**kw),
             mark_failed=mark_failed,
         )
-        # An order id can exist for a cancelled/no-fill order, while a timeout
-        # can leave an order submitted but not yet reconciled. Report submission
-        # only from the explicit flow outcome, never infer it from order_id alone.
-        result["order_sent"] = result.get("status") not in (
-            "INVALID_INTENT", "INTENT_NOT_CLAIMED",
-            "RISK_LIMIT_INVALID", "CONTRACT_SIZING_FAILED",
+        # Report a sent order only for states that prove an entry fill was
+        # reconciled. Unknown submission outcomes are not reported as success.
+        result["order_sent"] = result.get("status") in (
+            "PROTECTED", "UNPROTECTED_POSITION",
+            "PARTIAL_ORDER_CANCEL_HANDLER_MISSING",
+            "PARTIAL_ORDER_CANCEL_NOT_VERIFIED",
+            "PARTIAL_ORDER_CANCEL_ERROR",
         )
         return result
     except Exception as exc:
