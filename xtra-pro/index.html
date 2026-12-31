@@ -581,6 +581,11 @@ function updateSignalTracker(exchanges){
  try{localStorage.setItem('xtraSignalTracker',JSON.stringify(trackedSignals));}catch(e){}
  renderSignalTracker();
 }
+function openNotificationSignal(exchange,symbol,side){
+ const ex=String(exchange||'mexc').toLowerCase(),sym=String(symbol||'').toUpperCase();
+ if(!['binance','mexc'].includes(ex)||!sym)return;
+ openCoin(ex,sym.includes('_')?sym:sym.replace('/','_'));
+}
 function notifyNewTradingSignal(item){
  const title='XTRA TRADE PRO · YENİ SİNYAL';
  const side=String(item.side||'').toUpperCase(),symbol=String(item.symbol||'').replace('_','/');
