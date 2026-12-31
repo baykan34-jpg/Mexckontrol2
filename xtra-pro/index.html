@@ -343,7 +343,7 @@ header{background:rgba(2,9,18,.98);border-bottom:1px solid #123b5e;padding:calc(
 <div class="section" id="live-trade"><h2>Bulut işlem bağlantısı</h2><span class="hint">Termux gerektirmez</span></div>
 <div class="card" style="display:grid;gap:9px">
  <button onclick="submitCloudPreflight()" style="background:#17334d;border-color:#3975a5;color:#c4e3ff;padding:13px">MEXC BULUT ÖN KONTROLÜ / İŞLEM TASLAĞI</button>
- <button id="cloudExecuteButton" onclick="confirmCloudExecution()" style="display:none;background:#7b2635;border-color:#b84d61;color:#fff;padding:13px">ONAYLA VE MEXC GERÇEK EMRİNİ GÖNDER</button>
+ <div class="hint" style="padding:12px;border:1px solid #245477;border-radius:10px">Gerçek emir gönderimi uygulamada bulunmaz. LONG/SHORT sinyallerini inceleyip işlemleri MEXC uygulamasında kendin manuel açıp kapat.</div>
  <div class="hint" id="cloudTradeStatus">Bulut tarayıcı bağlı. MEXC işlem altyapısı sunucuda mevcut; iki güvenlik kilidi kapalı olduğu için gerçek emir gönderimi devre dışıdır.</div>
  <div class="grid2"><div class="metric"><small>İşlem altyapısı</small><b id="cloudTradeEngine">Kurulum bekliyor</b></div><div class="metric"><small>Emir güvenliği</small><b>Kapalı</b></div></div>
  <div class="hint">API anahtarları yalnızca Railway servisinin Variables alanında tutulmalıdır. APK, Termux veya GitHub içine API Secret konulmaz.</div>
@@ -458,33 +458,7 @@ $('tradeLeverage').addEventListener('change',updateTradePreview);$('tradeMargin'
 
 
 // Local Termux bridge and direct-device order routes removed. Trading is cloud-only and remains disabled until the server-side MEXC engine is implemented and verified.
-let pendingCloudIntent=null;
-async function submitCloudPreflight(){
- pendingCloudIntent=null;$('cloudExecuteButton').style.display='none';
- const symbol=$('tradeSymbol').value.trim().toUpperCase(),side=$('tradeSide').value;
- const stop=Number($('tradeStop').value),target=Number($('tradeTarget').value);
- if($('tradeExchange').value!=='mexc'){alert('Bulut ön kontrolü şu anda yalnızca MEXC Futures içindir.');return}
- const margin=Number($('tradeMargin').value),leverage=Number($('tradeLeverage').value); if(!(margin>0&&margin<=50)||leverage!==10){alert('İşlem başına en fazla 50 USDT teminat ve 10x kaldıraç kullanılabilir.');return}
- if(!symbol||!Number.isFinite(stop)||stop<=0||!Number.isFinite(target)||target<=0){alert('Coin, stop-loss ve take-profit zorunludur.');return}
- if(!getAppToken()){alert('Önce bulut erişim anahtarını kaydet.');return}
- try{
-  $('cloudTradeStatus').textContent='MEXC hesap, sözleşme ve risk ön kontrolü yapılıyor…';
-  let r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/trade/intent',{method:'POST',headers:{'Content-Type':'application/json','X-XTRA-Token':getAppToken()},body:JSON.stringify({symbol,side,margin,leverage,stop_loss:stop,take_profit:target,idempotency_key:'xtra-'+crypto.randomUUID()})});
-  let j=await r.json();
-  if(!r.ok||!j.ok)throw Error(j.error||'Ön kontrol başarısız');
-  let safety='Güvenlik durumu alınamadı.';
-  try{
-   const sr=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/trade/execution-status',{headers:{'X-XTRA-Token':getAppToken()},cache:'no-store'});
-   const sj=await sr.json();
-   if(sr.ok&&sj.ok)safety=sj.orders_enabled?'Gerçek emir kilitleri açık.':'Gerçek emir kilitleri kapalı.';
-  }catch(_e){}
-  pendingCloudIntent={id:j.intent.id,symbol,side,margin,leverage,stop,target};
-  $('cloudTradeStatus').textContent='Ön kontrol başarılı. Taslak ID: '+j.intent.id+' · '+symbol+' '+side+' · '+margin+' USDT / '+leverage+'x. '+safety+' Gerçek emir için aşağıdaki ayrı onay gerekir.';
-  $('cloudExecuteButton').style.display='block';
-  $('cloudTradeEngine').textContent='Ön kontrol tamam · '+(safety.includes('kapalı')?'gerçek emir kilitli':'onay bekliyor');
- }catch(e){$('cloudTradeStatus').textContent='Bulut ön kontrolü başarısız: '+e.message;alert(e.message)}
-}
-async function confirmCloudExecution(){if(!pendingCloudIntent){alert('Önce MEXC ön kontrolünü tamamla.');return;}const p=pendingCloudIntent;const message='MEXC GERÇEK EMİR ONAYI\\n\\n'+p.symbol+' · '+p.side+'\\nTeminat: '+p.margin+' USDT\\nKaldıraç: '+p.leverage+'x\\nNominal: '+(p.margin*p.leverage)+' USDT\\nStop: '+p.stop+'\\nTake-profit: '+p.target+'\\n\\nEmir borsaya gönderilecek. Devam edilsin mi?';if(!confirm(message))return;const b=$('cloudExecuteButton');b.disabled=true;b.textContent='EMİR SONUCU DOĞRULANIYOR…';$('cloudTradeStatus').textContent='Açık onay verildi. Sunucu güvenlik kilitlerini ve MEXC sonucunu kontrol ediyor…';try{const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/trade/execute',{method:'POST',headers:{'Content-Type':'application/json','X-XTRA-Token':getAppToken(),'X-XTRA-Confirm':'EXECUTE'},body:JSON.stringify({intent_id:p.id})});const j=await r.json();if(j.status==='PROTECTED'){$('cloudTradeStatus').textContent='MEXC emri gerçekleşti ve stop/take-profit koruması doğrulandı. Emir: '+j.order_id+' · Pozisyon: '+j.position_id;}else{$('cloudTradeStatus').textContent='Gerçek emir sonucu: '+(j.status||j.error||'BİLİNMİYOR')+'. order_sent: '+String(!!j.order_sent)+'. Tekrar emir gönderme; önce MEXC emir/pozisyon durumunu kontrol et.';}pendingCloudIntent=null;b.style.display='none';}catch(e){$('cloudTradeStatus').textContent='Emir sonucu doğrulanamadı. Güvenlik için tekrar gönderme; MEXC emir geçmişini kontrol et. '+e.message;pendingCloudIntent=null;b.style.display='none';}finally{b.disabled=false;b.textContent='ONAYLA VE MEXC GERÇEK EMRİNİ GÖNDER';}}
+function submitCloudPreflight(){alert('XTRA TRADE PRO gerçek emir göndermez. İşlemleri MEXC uygulamasında manuel yönet.');}
 function getAppToken(){return localStorage.getItem('xtraAppToken')||''}
 function saveAppToken(){const v=$('appToken').value.trim();if(v.length<32){alert('Geçerli bulut erişim anahtarını gir.');return}localStorage.setItem('xtraAppToken',v);try{if(window.XtraNotifications)XtraNotifications.setCloudToken(v);}catch(e){}$('appTokenState').textContent='Anahtar bu cihazda kaydedildi.';refreshSettingsStatus();loadMexcAccountStatus()}
 $('appToken').value=getAppToken();
