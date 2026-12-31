@@ -41,6 +41,14 @@ jobs:
           for permission in ["android.permission.INTERNET", "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED"]:
               if not any(e.tag == "uses-permission" and e.get(ns+"name") == permission for e in root):
                   p = ET.Element("uses-permission"); p.set(ns+"name", permission); root.insert(0,p)
+          queries = root.find("queries")
+          if queries is None:
+              queries = ET.Element("queries")
+              app_index = list(root).index(root.find("application"))
+              root.insert(app_index, queries)
+          if not any(e.tag == "package" and e.get(ns+"name") == "com.mexcpro.client" for e in queries.findall("package")):
+              q = ET.SubElement(queries, "package")
+              q.set(ns+"name", "com.mexcpro.client")
           app = root.find("application")
           if app is None: raise SystemExit("Manifest application missing")
           app.set(ns+"label", "XTRA TRADE PRO " + os.environ.get("GITHUB_RUN_NUMBER", "BUILD"))
