@@ -1316,8 +1316,12 @@ def emergency_close_unprotected_position(*, intent, position, reason):
 
 if __name__=="__main__":
     init_trade_db()
-    disable_live_orders("LIVE_EXECUTION_NOT_IMPLEMENTED")
+    # Keep the persisted live-order switch fail-closed (default 0), but do not
+    # overwrite an operator-controlled switch on every process restart. The
+    # authenticated, per-intent execution route is installed; both independent
+    # live switches must still be deliberately enabled before any order can send.
+    import live_execution  # noqa: F401 - verify execution module is packaged at startup
+    print("XTRA worker started; execution route installed; live-order switches remain fail-closed",flush=True)
 
     threading.Thread(target=scan_loop,daemon=True).start()
-    print("XTRA manual-only scanner started; exchange order submission is not installed",flush=True)
     ThreadingHTTPServer(("0.0.0.0",PORT),Handler).serve_forever()
