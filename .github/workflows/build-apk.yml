@@ -30,7 +30,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-import os
+          import os
           import xml.etree.ElementTree as ET
 
           ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
