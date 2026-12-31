@@ -221,6 +221,70 @@ def set_scanning_enabled(enabled):
                 "positions_untouched":True,"tpsl_untouched":True}
 
 
+
+def manual_position_tpsl_preview(position_id):
+    """Preview signal-derived protection for one exact manual MEXC position; read-only."""
+    pid=str(position_id or "").strip()
+    if not pid.isdigit() or int(pid)<=0: return {"ok":False,"error":"INVALID_POSITION_ID"}
+    positions=active_open_positions(mexc_open_position_rows())
+    matches=[p for p in positions if str(p.get("positionId") or "")==pid]
+    if len(matches)!=1: return {"ok":False,"error":"POSITION_NOT_FOUND_OR_AMBIGUOUS"}
+    p=matches[0]; symbol=str(p.get("symbol") or "").upper()
+    ptype=int(p.get("positionType") or 0)
+    side="LONG" if ptype==1 else "SHORT" if ptype==2 else ""
+    if not side: return {"ok":False,"error":"POSITION_SIDE_INVALID"}
+    signals=[x for x in list_signal_tracking(300)
+             if str(x.get("exchange") or "").lower()=="mexc"
+             and str(x.get("symbol") or "").upper()==symbol
+             and str(x.get("side") or "").upper()==side
+             and str(x.get("status") or "") in ("TAKİPTE","HEDEF 1")]
+    if not signals: return {"ok":False,"error":"MATCHING_ACTIVE_SIGNAL_NOT_FOUND"}
+    signal=max(signals,key=lambda x:(str(x.get("last_seen") or ""),int(x.get("id") or 0)))
+    try:
+        seen=datetime.fromisoformat(str(signal.get("last_seen")).replace("Z","+00:00"))
+        if seen.tzinfo is None: seen=seen.replace(tzinfo=timezone.utc)
+        age=(datetime.now(timezone.utc)-seen.astimezone(timezone.utc)).total_seconds()
+        entry=float(p.get("holdAvgPrice") or p.get("openAvgPrice") or 0)
+        volume=float(p.get("holdVol") or 0)
+        sl=float(signal.get("stop") or 0); tp=float(signal.get("target2") or signal.get("target1") or 0)
+    except (TypeError,ValueError): return {"ok":False,"error":"POSITION_OR_SIGNAL_DATA_INVALID"}
+    if age<0 or age>600: return {"ok":False,"error":"MATCHING_SIGNAL_STALE","signal_age_seconds":int(age)}
+    if entry<=0 or volume<=0 or sl<=0 or tp<=0: return {"ok":False,"error":"POSITION_OR_SIGNAL_DATA_INVALID"}
+    if (side=="LONG" and not sl<entry<tp) or (side=="SHORT" and not tp<entry<sl):
+        return {"ok":False,"error":"SIGNAL_TPSL_DIRECTION_INVALID"}
+    stops=mexc_private_get("/api/v1/private/stoporder/open_orders",{"symbol":symbol}) or []
+    assessment=assess_position_tpsl(p,stops)
+    if assessment.get("active_tpsl_orders",0):
+        if assessment.get("verified") and abs(float(assessment.get("stop_loss") or 0)-sl)<1e-10 and abs(float(assessment.get("take_profit") or 0)-tp)<1e-10:
+            return {"ok":True,"already_protected":True,"position_id":pid,"symbol":symbol,"side":side,"stop_loss":sl,"take_profit":tp}
+        return {"ok":False,"error":"EXISTING_TPSL_REQUIRES_MANUAL_REVIEW"}
+    return {"ok":True,"already_protected":False,"position_id":pid,"symbol":symbol,"side":side,
+            "quantity":volume,"entry_price":entry,"stop_loss":sl,"take_profit":tp,
+            "signal_id":signal.get("id"),"signal_last_seen":signal.get("last_seen"),
+            "signal_age_seconds":int(age),"requires_explicit_confirmation":True}
+
+
+def apply_manual_position_tpsl(position_id):
+    """Apply TP/SL only to one freshly revalidated position after explicit user confirmation."""
+    if os.environ.get("XTRA_MANUAL_TPSL_ENABLED","").strip()!="1":
+        return {"ok":False,"error":"MANUAL_TPSL_FEATURE_DISABLED","order_sent":False}
+    preview=manual_position_tpsl_preview(position_id)
+    if not preview.get("ok") or preview.get("already_protected"): return preview
+    # Re-read immediately before write; preview validates the exact ID, side, symbol and full live volume.
+    import live_execution
+    position_id=str(preview["position_id"])
+    fresh=[p for p in active_open_positions(mexc_open_position_rows()) if str(p.get("positionId") or "")==position_id]
+    if len(fresh)!=1: return {"ok":False,"error":"POSITION_CHANGED_BEFORE_CONFIRMATION","order_sent":False}
+    p=fresh[0]
+    if str(p.get("symbol") or "").upper()!=preview["symbol"] or (("LONG" if int(p.get("positionType") or 0)==1 else "SHORT" if int(p.get("positionType") or 0)==2 else "")!=preview["side"]) or abs(float(p.get("holdVol") or 0)-float(preview["quantity"]))>1e-9:
+        return {"ok":False,"error":"POSITION_CHANGED_BEFORE_CONFIRMATION","order_sent":False}
+    result=live_execution.place_position_tpsl(p["positionId"],p["holdVol"],preview["stop_loss"],preview["take_profit"])
+    verified=verify_position_tpsl(p,preview["stop_loss"],preview["take_profit"])
+    return {"ok":bool(verified.get("verified")),"order_sent":True,"verified":bool(verified.get("verified")),
+            "position_id":position_id,"symbol":preview["symbol"],"side":preview["side"],
+            "stop_loss":preview["stop_loss"],"take_profit":preview["take_profit"],
+            "verification":verified,"exchange_result":result if verified.get("verified") else None}
+
 def monitor_mexc_positions_cloud():
     """Read-only cloud monitor: detect live MEXC positions without verified position-level TP/SL."""
     if not os.environ.get("MEXC_ACCESS_KEY") or not os.environ.get("MEXC_SECRET_KEY"):
@@ -1114,6 +1178,20 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS"); self.send_header("Access-Control-Allow-Headers","Content-Type, X-XTRA-Confirm, X-XTRA-Token")
         self.end_headers()
     def do_POST(self):
+        if self.path=="/api/mexc/positions/tpsl-apply":
+            if not app_authorized(self.headers):
+                self.send_json({"ok":False,"error":"APP_AUTH_REQUIRED","order_sent":False}); return
+            if self.headers.get("X-XTRA-Confirm","").strip()!="APPLY_TPSL":
+                self.send_response(403); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"EXPLICIT_TPSL_CONFIRMATION_REQUIRED","order_sent":false}'); return
+            try:
+                length=int(self.headers.get("Content-Length","0"))
+                if length<2 or length>1024: raise ValueError("INVALID_BODY_SIZE")
+                body=json.loads(self.rfile.read(length).decode("utf-8"))
+                self.send_json(apply_manual_position_tpsl(body.get("position_id")))
+            except Exception as exc:
+                self.send_json({"ok":False,"error":str(exc)[:140],"order_sent":False})
+            return
         if self.path == "/api/trade/execute":
             if not app_authorized(self.headers):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
@@ -1263,6 +1341,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
                 self.wfile.write(b'{"authenticated":false,"error":"APP_AUTH_REQUIRED"}'); return
             self.send_json(mexc_connection_probe()); return
+        if parsed.path=="/api/mexc/positions/tpsl-preview":
+            if not app_authorized(self.headers):
+                self.send_json({"ok":False,"error":"APP_AUTH_REQUIRED"}); return
+            try:
+                pid=urllib.parse.parse_qs(parsed.query).get("position_id",[""])[0]
+                self.send_json(manual_position_tpsl_preview(pid))
+            except Exception as exc:
+                self.send_json({"ok":False,"error":str(exc)[:140]})
+            return
         if self.path=="/api/mexc/positions":
             if not app_authorized(self.headers):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
