@@ -528,6 +528,21 @@ async function loadEmergencyIncidents(){
   }catch(e){$('emergencySummary').textContent='Acil durum kayıtları alınamadı: '+e.message;}
  }
 function safeText(v){return String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function previewAndApplyManualTpsl(positionId){
+ const token=getAppToken();if(!token){alert('Önce bulut erişim anahtarını kaydet.');return;}
+ try{
+  const base='https://xtra-trade-pro-worker-production.up.railway.app';
+  const r=await fetch(base+'/api/mexc/positions/tpsl-preview?position_id='+encodeURIComponent(positionId),{headers:{'X-XTRA-Token':token},cache:'no-store'});
+  const p=await r.json();if(!r.ok||!p.ok)throw Error(p.error||('HTTP '+r.status));
+  if(p.already_protected){alert('Bu pozisyon zaten aynı TP/SL seviyeleriyle korunuyor.');await loadMexcPositions();return;}
+  const msg=p.symbol+' · '+p.side+'\nMiktar: '+p.quantity+'\nGiriş: '+fmt(Number(p.entry_price))+'\nStop Loss: '+fmt(Number(p.stop_loss))+'\nTake Profit: '+fmt(Number(p.take_profit))+'\n\nBu seviyeleri yalnızca bu pozisyona uygulayayım mı?';
+  if(!confirm(msg))return;
+  const a=await fetch(base+'/api/mexc/positions/tpsl-apply',{method:'POST',headers:{'Content-Type':'application/json','X-XTRA-Token':token,'X-XTRA-Confirm':'APPLY_TPSL'},body:JSON.stringify({position_id:positionId})});
+  const result=await a.json();if(!a.ok||!result.ok||!result.verified)throw Error(result.error||result.verification?.status||'MEXC TP/SL doğrulanamadı');
+  alert('TP/SL MEXC üzerinde doğrulandı.\nSL: '+fmt(Number(result.stop_loss))+'\nTP: '+fmt(Number(result.take_profit)));
+  await loadMexcPositions();
+ }catch(e){alert('TP/SL uygulanamadı: '+e.message);}
+}
 async function loadMexcPositions(){
  const box=$('mexcPositionsList'),status=$('mexcPositionsStatus');
  if(!getAppToken()){status.textContent='Bulut bağlantısı bekleniyor.';box.innerHTML='<div class="empty">Pozisyonları görüntülemek için bağlantı anahtarı gerekli.</div>';return;}
@@ -538,8 +553,9 @@ async function loadMexcPositions(){
   const positions=Array.isArray(j.positions)?j.positions:[];
   status.textContent=positions.length+' açık pozisyon · Son görüntüleme '+new Date().toLocaleTimeString('tr-TR');
   box.innerHTML=positions.length?positions.map(p=>{
-   const side=String(p.side||'').toUpperCase();
-   return '<div class="rowitem"><div style="min-width:0"><div class="coin">'+safeText(p.symbol).replace('_','/')+' · '+safeText(side)+'</div><div class="meta">Giriş '+fmt(Number(p.entry_price||0))+' · Miktar '+safeText(p.quantity)+' · '+safeText(p.leverage)+'x</div><div class="meta">Teminat '+fmt(Number(p.margin||0))+' · Gerçekleşmemiş K/Z '+fmt(Number(p.unrealized_pnl||0))+'</div></div></div>';
+   const side=String(p.side||'').toUpperCase(),pid=String(p.position_id||'');
+   const protectedText=p.tpsl_verified?'TP/SL doğrulandı':'TP/SL doğrulanmadı';
+   return '<div class="rowitem"><div style="min-width:0"><div class="coin">'+safeText(p.symbol).replace('_','/')+' · '+safeText(side)+'</div><div class="meta">Giriş '+fmt(Number(p.entry_price||0))+' · Miktar '+safeText(p.quantity)+' · '+safeText(p.leverage)+'x</div><div class="meta">Teminat '+fmt(Number(p.margin||0))+' · Gerçekleşmemiş K/Z '+fmt(Number(p.unrealized_pnl||0))+'</div><div class="meta">'+protectedText+'</div><button type="button" '+(p.tpsl_verified?'disabled':'')+' onclick="previewAndApplyManualTpsl(\''+safeText(pid)+'\')">Sinyalden TP/SL uygula</button></div></div>';
   }).join(''):'<div class="empty">MEXC hesabında açık pozisyon bulunmuyor.</div>';
  }catch(e){status.textContent='Pozisyon bilgisi alınamadı: '+e.message;box.innerHTML='<div class="empty">Salt okunur bağlantı yanıt vermedi.</div>';}
 }
