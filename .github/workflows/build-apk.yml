@@ -189,7 +189,7 @@ jobs:
               }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();}
             }
           }
-          '''.replace("PACKAGE",package).replace("ACTIVITY",activity_class),encoding="utf-8")
+          '''.replace("PACKAGE",package).replace('".ACTIVITY"', '"'+activity_class+'"'),encoding="utf-8")
           receiver=ET.Element("receiver");receiver.set(ns+"name",".XtraEmergencyReceiver");receiver.set(ns+"enabled","true");receiver.set(ns+"exported","false")
           f=ET.SubElement(receiver,"intent-filter");a=ET.SubElement(f,"action");a.set(ns+"name","android.intent.action.BOOT_COMPLETED")
           if not any(e.tag=="receiver" and e.get(ns+"name")==".XtraEmergencyReceiver" for e in app):app.append(receiver)
