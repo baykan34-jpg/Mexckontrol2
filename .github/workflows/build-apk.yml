@@ -57,12 +57,35 @@ jobs:
           vm = re.search(r"\bWebView\s+(\w+)", src)
           if not vm: raise SystemExit("Could not locate WebView variable declaration")
           view = vm.group(1)
+          cm = re.search(r"\\bclass\\s+(\\w+)", src)
+          if not cm: raise SystemExit("Could not identify Activity class")
+          activity_class = cm.group(1)
           assign = re.search(r"\b" + re.escape(view) + r"\s*=\s*new\s+WebView\s*\([^;]*;", src)
           if assign: insert_at = assign.end()
           else:
               load = re.search(r"\b" + re.escape(view) + r"\.loadUrl\s*\(", src)
               if not load: raise SystemExit("Could not locate WebView setup/loadUrl")
               insert_at = load.start()
+          if "openXtraSignalFromIntent" not in src:
+            method = """
+            private void openXtraSignalFromIntent(android.content.Intent intent) {
+                if (intent == null || !intent.hasExtra("xtra_signal_symbol")) return;
+                final String exchange = intent.getStringExtra("xtra_signal_exchange");
+                final String symbol = intent.getStringExtra("xtra_signal_symbol");
+                final String side = intent.getStringExtra("xtra_signal_side");
+                final String js = "if(window.openNotificationSignal){window.openNotificationSignal(" + org.json.JSONObject.quote(exchange == null ? "mexc" : exchange) + "," + org.json.JSONObject.quote(symbol == null ? "" : symbol) + "," + org.json.JSONObject.quote(side == null ? "" : side) + ");}";
+                WEBVIEW.postDelayed(() -> WEBVIEW.evaluateJavascript(js, null), 1200);
+            }
+            @Override protected void onNewIntent(android.content.Intent intent) {
+                super.onNewIntent(intent); setIntent(intent); openXtraSignalFromIntent(intent);
+            }
+            """
+            method = method.replace("WEBVIEW", view)
+            src = src[:src.rfind("}")] + method + chr(10) + src[src.rfind("}"):]
+            load_match = re.search(r"\\b" + re.escape(view) + r"\\.loadUrl\\s*\\([^;]*;", src)
+            if load_match:
+                src = src[:load_match.end()] + chr(10) + "        openXtraSignalFromIntent(getIntent());" + src[load_match.end():]
+            target.write_text(src, encoding="utf-8")
           if "XtraNotifications" not in src:
             block = chr(10) + "        " + view + ".getSettings().setJavaScriptEnabled(true);" + chr(10) + "        " + view + ".getSettings().setDomStorageEnabled(true);" + chr(10) + "        " + view + ".getSettings().setAllowFileAccess(true);" + chr(10) + "        " + view + ".getSettings().setAllowContentAccess(true);" + chr(10) + "        " + view + ".getSettings().setAllowUniversalAccessFromFileURLs(true);" + chr(10) + "        " + view + ".getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);" + chr(10) + "        " + view + '.addJavascriptInterface(new XtraNotifications(this), "XtraNotifications");' + chr(10) + "        XtraEmergencyScheduler.schedule(this);" + chr(10)
             src = src[:insert_at] + block + src[insert_at:]
@@ -104,6 +127,7 @@ jobs:
           public class XtraEmergencyReceiver extends BroadcastReceiver {
             public void onReceive(Context c,Intent i){if(Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())){XtraEmergencyScheduler.schedule(c);return;} final PendingResult pending=goAsync(); new Thread(()->{try{pollSignals(c);poll(c);}finally{pending.finish();}}).start();}
             static boolean show(Context c,String title,String body,int id){XtraNotifications.ensureChannel(c);if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,"xtra_emergency"):new Notification.Builder(c);b.setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setAutoCancel(true);((NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(id,b.build());return true;}
+            static boolean showSignal(Context c,String title,String body,int id,JSONObject item){XtraNotifications.ensureChannel(c);if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;String exchange=item.optString("exchange","mexc"),symbol=item.optString("symbol",""),side=item.optString("side","");Intent tap=new Intent();tap.setClassName(c,c.getPackageName()+".ACTIVITY");tap.putExtra("xtra_signal_exchange",exchange);tap.putExtra("xtra_signal_symbol",symbol);tap.putExtra("xtra_signal_side",side);tap.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);PendingIntent pi=PendingIntent.getActivity(c,id,tap,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,"xtra_emergency"):new Notification.Builder(c);b.setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(pi).setAutoCancel(true);((NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(id,b.build());return true;}
             static void poll(Context c){
               SharedPreferences prefs=c.getSharedPreferences("xtra_native",0);
               String token=prefs.getString("token","");
@@ -167,13 +191,13 @@ jobs:
                   String id=best.optString("id","");String symbol=best.optString("symbol","Bilinmeyen parite").replace("_","/");
                   String side=best.optString("side","").toUpperCase();String body=symbol+" · "+side+" · Güç "+best.optInt("score",0)+"/100";
                   int notificationId=(id.hashCode()&0x7fffffff);if(notificationId==0)notificationId=7712;
-                  show(c,"XTRA TRADE PRO · YENİ SİNYAL",body,notificationId);
+                  showSignal(c,"XTRA TRADE PRO · YENİ SİNYAL",body,notificationId,best);
                 }
                 edit.putBoolean("baseline_loaded_v2",true).apply();
               }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();}
             }
           }
-          '''.replace("PACKAGE",package),encoding="utf-8")
+          '''.replace("PACKAGE",package).replace("ACTIVITY",activity_class),encoding="utf-8")
           receiver=ET.Element("receiver");receiver.set(ns+"name",".XtraEmergencyReceiver");receiver.set(ns+"enabled","true");receiver.set(ns+"exported","false")
           f=ET.SubElement(receiver,"intent-filter");a=ET.SubElement(f,"action");a.set(ns+"name","android.intent.action.BOOT_COMPLETED")
           if not any(e.tag=="receiver" and e.get(ns+"name")==".XtraEmergencyReceiver" for e in app):app.append(receiver)
