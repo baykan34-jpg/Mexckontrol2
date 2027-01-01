@@ -476,7 +476,7 @@ jobs:
             if (start < 0 || end < 0) throw new Error('Missing signal function: ' + name);
             return script.slice(start, end);
           }
-          const source = ['analyze:emaSeries','emaSeries:EMA','EMA:macdHistogram','macdHistogram:RSI','RSI:normSymbol'].map(x => {const [p,q]=x.split(':');return extract(p,q)}).join('\\n');
+          const source = ['analyze:emaSeries','emaSeries:EMA','EMA:macdHistogram','macdHistogram:RSI','RSI:normSymbol'].map(x => {const [p,q]=x.split(':');return extract(p,q)}).join(String.fromCharCode(10));
           const sandbox = { Promise, Math, Number, Error, cloudApi: x => x, get: async url => {
             const rising = url.includes('BULL');
             const closes = Array.from({length:100}, (_,i) => rising ? 100+i*1.2+Math.sin(i)*0.2 : 220-i*1.2+Math.sin(i)*0.2);
