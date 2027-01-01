@@ -94,6 +94,40 @@ class ExecutionFlowTests(unittest.TestCase):
         self.filled.assert_called_once()
         self.protected.assert_called_once()
 
+    def test_recovery_cancels_open_remainder_and_protects_final_volume(self):
+        partial = dict(self.order, state=2, dealVol=0.004)
+        cancelled = dict(self.order, state=4, dealVol=0.004)
+        self.lookup.side_effect = [partial, cancelled]
+        self.position["holdVol"] = 0.004
+        cancel = Mock(return_value={"cancel_requested": True})
+        result = flow.reconcile_claimed_intent(
+            self.intent, lookup_order=self.lookup, find_position=self.find,
+            place_tpsl=self.place, verify_tpsl=self.verify,
+            mark_filled=self.filled, mark_protected=self.protected,
+            cancel_entry=cancel,
+        )
+        self.assertEqual(result["status"], "PROTECTED")
+        cancel.assert_called_once_with("BTC_USDT", self.intent["external_oid"])
+        self.assertEqual(self.lookup.call_count, 2)
+        self.assertEqual(self.find.call_count, 2)
+        self.place.assert_called_once_with(
+            position_id=77, volume=0.004, stop_loss=60000.0, take_profit=62000.0
+        )
+
+    def test_recovery_cancel_ack_without_terminal_state_fails_closed(self):
+        partial = dict(self.order, state=2, dealVol=0.004)
+        self.lookup.side_effect = [partial, partial]
+        cancel = Mock(return_value={"cancel_requested": True})
+        result = flow.reconcile_claimed_intent(
+            self.intent, lookup_order=self.lookup, find_position=self.find,
+            place_tpsl=self.place, verify_tpsl=self.verify,
+            mark_filled=self.filled, mark_protected=self.protected,
+            cancel_entry=cancel,
+        )
+        self.assertEqual(result["status"], "RECOVERY_CANCEL_NOT_VERIFIED")
+        self.place.assert_not_called()
+        self.protected.assert_not_called()
+
     def test_recovery_does_not_submit_when_order_is_still_unresolved(self):
         self.lookup.return_value = None
         result = flow.reconcile_claimed_intent(
@@ -137,14 +171,52 @@ class ExecutionFlowTests(unittest.TestCase):
             verify_tpsl=self.verify, mark_filled=self.filled,
             mark_protected=self.protected, on_unprotected=emergency,
         )
-        self.assertEqual(result["status"], "PARTIAL_ORDER_REMAINDER_STILL_OPEN")
+        self.assertEqual(result["status"], "PARTIAL_ORDER_CANCEL_HANDLER_MISSING")
         self.assertEqual(result["volume"], 0.004)
         self.assertFalse(result["retry_allowed"])
         emergency.assert_called_once()
         self.assertEqual(emergency.call_args.kwargs["reason"],
-                         "PARTIAL_ORDER_REMAINDER_STILL_OPEN")
+                         "PARTIAL_ORDER_CANCEL_HANDLER_MISSING")
         self.place.assert_not_called()
         self.protected.assert_not_called()
+
+    def test_partial_fill_cancels_exact_order_rechecks_terminal_state_and_protects_actual_position(self):
+        partial = dict(self.order, state=2, dealVol=0.004)
+        cancelled = dict(self.order, state=4, dealVol=0.004)
+        self.lookup.side_effect = [partial, cancelled]
+        self.position["holdVol"] = 0.004
+        cancel = Mock(return_value={"cancel_requested": True})
+        result = flow.execute_claimed_intent(
+            self.intent, calculate_volume=self.sizing, submit_entry=self.submit,
+            lookup_order=self.lookup, find_position=self.find, place_tpsl=self.place,
+            verify_tpsl=self.verify, cancel_entry=cancel,
+            mark_filled=self.filled, mark_protected=self.protected,
+        )
+        self.assertEqual(result["status"], "PROTECTED")
+        cancel.assert_called_once_with("BTC_USDT", self.intent["external_oid"])
+        self.assertEqual(self.lookup.call_count, 2)
+        self.assertEqual(self.find.call_count, 2)
+        self.place.assert_called_once_with(
+            position_id=77, volume=0.004, stop_loss=60000.0, take_profit=62000.0
+        )
+        self.protected.assert_called_once()
+
+    def test_partial_fill_cancel_ack_without_terminal_requery_fails_closed(self):
+        partial = dict(self.order, state=2, dealVol=0.004)
+        self.lookup.side_effect = [partial, partial]
+        cancel = Mock(return_value={"cancel_requested": True})
+        emergency = Mock(return_value={"new_entries_paused": True})
+        result = flow.execute_claimed_intent(
+            self.intent, calculate_volume=self.sizing, submit_entry=self.submit,
+            lookup_order=self.lookup, find_position=self.find, place_tpsl=self.place,
+            verify_tpsl=self.verify, cancel_entry=cancel,
+            mark_filled=self.filled, mark_protected=self.protected,
+            on_unprotected=emergency,
+        )
+        self.assertEqual(result["status"], "PARTIAL_ORDER_CANCEL_NOT_VERIFIED")
+        self.place.assert_not_called()
+        self.protected.assert_not_called()
+        emergency.assert_called_once()
 
     def test_recovery_partial_fill_with_open_remainder_is_not_marked_protected(self):
         self.order["state"] = 2
@@ -155,7 +227,7 @@ class ExecutionFlowTests(unittest.TestCase):
             place_tpsl=self.place, verify_tpsl=self.verify,
             mark_filled=self.filled, mark_protected=self.protected,
         )
-        self.assertEqual(result["status"], "PARTIAL_ORDER_REMAINDER_STILL_OPEN")
+        self.assertEqual(result["status"], "RECOVERY_CANCEL_HANDLER_MISSING")
         self.assertEqual(result["volume"], 0.003)
         self.submit.assert_not_called()
         self.place.assert_not_called()
@@ -172,6 +244,43 @@ class ExecutionFlowTests(unittest.TestCase):
         self.assertEqual(result["status"], "RISK_LIMIT_INVALID")
         self.submit.assert_not_called()
         self.sizing.assert_not_called()
+
+
+    def test_partial_order_cancelled_with_no_position_marks_intent_failed(self):
+        partial = dict(self.order, state=2, dealVol=0.004)
+        cancelled = dict(self.order, state=4, dealVol=0.004)
+        self.lookup.side_effect = [partial, cancelled]
+        self.find.side_effect = [self.position, None]
+        cancel = Mock(return_value={"cancel_requested": True})
+        failed = Mock()
+        result = flow.execute_claimed_intent(
+            self.intent, calculate_volume=self.sizing, submit_entry=self.submit,
+            lookup_order=self.lookup, find_position=self.find, place_tpsl=self.place,
+            verify_tpsl=self.verify, cancel_entry=cancel, mark_filled=self.filled,
+            mark_protected=self.protected, mark_failed=failed,
+        )
+        self.assertEqual(result["status"], "CANCELLED_NO_POSITION")
+        failed.assert_called_once_with(error_code="CANCELLED_WITH_NO_OPEN_POSITION")
+        self.place.assert_not_called()
+        self.protected.assert_not_called()
+
+    def test_recovery_cancelled_with_no_position_marks_intent_failed(self):
+        partial = dict(self.order, state=2, dealVol=0.004)
+        cancelled = dict(self.order, state=4, dealVol=0.004)
+        self.lookup.side_effect = [partial, cancelled]
+        self.find.side_effect = [self.position, None]
+        cancel = Mock(return_value={"cancel_requested": True})
+        failed = Mock()
+        result = flow.reconcile_claimed_intent(
+            self.intent, lookup_order=self.lookup, find_position=self.find,
+            place_tpsl=self.place, verify_tpsl=self.verify,
+            mark_filled=self.filled, mark_protected=self.protected,
+            cancel_entry=cancel, mark_failed=failed,
+        )
+        self.assertEqual(result["status"], "CANCELLED_NO_POSITION")
+        failed.assert_called_once_with(error_code="CANCELLED_WITH_NO_OPEN_POSITION")
+        self.place.assert_not_called()
+        self.protected.assert_not_called()
 
 
 if __name__ == "__main__":

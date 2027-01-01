@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""XTRA TRADE PRO manual-trading assistant. Scans markets; never submits orders."""
+"""XTRA TRADE PRO worker: scans markets; order execution is fail-closed behind two switches."""
 import json, os, threading, time, urllib.request, urllib.parse, math, sqlite3, uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -221,6 +221,70 @@ def set_scanning_enabled(enabled):
                 "positions_untouched":True,"tpsl_untouched":True}
 
 
+
+def manual_position_tpsl_preview(position_id):
+    """Preview signal-derived protection for one exact manual MEXC position; read-only."""
+    pid=str(position_id or "").strip()
+    if not pid.isdigit() or int(pid)<=0: return {"ok":False,"error":"INVALID_POSITION_ID"}
+    positions=active_open_positions(mexc_open_position_rows())
+    matches=[p for p in positions if str(p.get("positionId") or "")==pid]
+    if len(matches)!=1: return {"ok":False,"error":"POSITION_NOT_FOUND_OR_AMBIGUOUS"}
+    p=matches[0]; symbol=str(p.get("symbol") or "").upper()
+    ptype=int(p.get("positionType") or 0)
+    side="LONG" if ptype==1 else "SHORT" if ptype==2 else ""
+    if not side: return {"ok":False,"error":"POSITION_SIDE_INVALID"}
+    signals=[x for x in list_signal_tracking(300)
+             if str(x.get("exchange") or "").lower()=="mexc"
+             and str(x.get("symbol") or "").upper()==symbol
+             and str(x.get("side") or "").upper()==side
+             and str(x.get("status") or "") in ("TAKİPTE","HEDEF 1")]
+    if not signals: return {"ok":False,"error":"MATCHING_ACTIVE_SIGNAL_NOT_FOUND"}
+    signal=max(signals,key=lambda x:(str(x.get("last_seen") or ""),int(x.get("id") or 0)))
+    try:
+        seen=datetime.fromisoformat(str(signal.get("last_seen")).replace("Z","+00:00"))
+        if seen.tzinfo is None: seen=seen.replace(tzinfo=timezone.utc)
+        age=(datetime.now(timezone.utc)-seen.astimezone(timezone.utc)).total_seconds()
+        entry=float(p.get("holdAvgPrice") or p.get("openAvgPrice") or 0)
+        volume=float(p.get("holdVol") or 0)
+        sl=float(signal.get("stop") or 0); tp=float(signal.get("target2") or signal.get("target1") or 0)
+    except (TypeError,ValueError): return {"ok":False,"error":"POSITION_OR_SIGNAL_DATA_INVALID"}
+    if age<0 or age>600: return {"ok":False,"error":"MATCHING_SIGNAL_STALE","signal_age_seconds":int(age)}
+    if entry<=0 or volume<=0 or sl<=0 or tp<=0: return {"ok":False,"error":"POSITION_OR_SIGNAL_DATA_INVALID"}
+    if (side=="LONG" and not sl<entry<tp) or (side=="SHORT" and not tp<entry<sl):
+        return {"ok":False,"error":"SIGNAL_TPSL_DIRECTION_INVALID"}
+    stops=mexc_private_get("/api/v1/private/stoporder/open_orders",{"symbol":symbol}) or []
+    assessment=assess_position_tpsl(p,stops)
+    if assessment.get("active_tpsl_orders",0):
+        if assessment.get("verified") and abs(float(assessment.get("stop_loss") or 0)-sl)<1e-10 and abs(float(assessment.get("take_profit") or 0)-tp)<1e-10:
+            return {"ok":True,"already_protected":True,"position_id":pid,"symbol":symbol,"side":side,"stop_loss":sl,"take_profit":tp}
+        return {"ok":False,"error":"EXISTING_TPSL_REQUIRES_MANUAL_REVIEW"}
+    return {"ok":True,"already_protected":False,"position_id":pid,"symbol":symbol,"side":side,
+            "quantity":volume,"entry_price":entry,"stop_loss":sl,"take_profit":tp,
+            "signal_id":signal.get("id"),"signal_last_seen":signal.get("last_seen"),
+            "signal_age_seconds":int(age),"requires_explicit_confirmation":True}
+
+
+def apply_manual_position_tpsl(position_id):
+    """Apply TP/SL only to one freshly revalidated position after explicit user confirmation."""
+    if os.environ.get("XTRA_MANUAL_TPSL_ENABLED","").strip()!="1":
+        return {"ok":False,"error":"MANUAL_TPSL_FEATURE_DISABLED","order_sent":False}
+    preview=manual_position_tpsl_preview(position_id)
+    if not preview.get("ok") or preview.get("already_protected"): return preview
+    # Re-read immediately before write; preview validates the exact ID, side, symbol and full live volume.
+    import live_execution
+    position_id=str(preview["position_id"])
+    fresh=[p for p in active_open_positions(mexc_open_position_rows()) if str(p.get("positionId") or "")==position_id]
+    if len(fresh)!=1: return {"ok":False,"error":"POSITION_CHANGED_BEFORE_CONFIRMATION","order_sent":False}
+    p=fresh[0]
+    if str(p.get("symbol") or "").upper()!=preview["symbol"] or (("LONG" if int(p.get("positionType") or 0)==1 else "SHORT" if int(p.get("positionType") or 0)==2 else "")!=preview["side"]) or abs(float(p.get("holdVol") or 0)-float(preview["quantity"]))>1e-9:
+        return {"ok":False,"error":"POSITION_CHANGED_BEFORE_CONFIRMATION","order_sent":False}
+    result=live_execution.place_position_tpsl(p["positionId"],p["holdVol"],preview["stop_loss"],preview["take_profit"])
+    verified=verify_position_tpsl(p,preview["stop_loss"],preview["take_profit"])
+    return {"ok":bool(verified.get("verified")),"order_sent":True,"verified":bool(verified.get("verified")),
+            "position_id":position_id,"symbol":preview["symbol"],"side":preview["side"],
+            "stop_loss":preview["stop_loss"],"take_profit":preview["take_profit"],
+            "verification":verified,"exchange_result":result if verified.get("verified") else None}
+
 def monitor_mexc_positions_cloud():
     """Read-only cloud monitor: detect live MEXC positions without verified position-level TP/SL."""
     if not os.environ.get("MEXC_ACCESS_KEY") or not os.environ.get("MEXC_SECRET_KEY"):
@@ -252,6 +316,40 @@ def monitor_mexc_positions_cloud():
     return {"checked":len(positions),"alerts":alerts,"status":"OK"}
 
 
+def auto_execute_mexc_signals(scan_result):
+    """Automatic signal execution is intentionally disabled; execution requires an explicit user-confirmed app request."""
+    return {"enabled":False,"submitted":0,"reason":"MANUAL_USER_CONFIRMATION_REQUIRED"}
+    if not isinstance(scan_result,dict):
+        return {"enabled":False,"submitted":0,"reason":"INVALID_SCAN_RESULT"}
+    margin=float(os.environ.get("XTRA_AUTO_MARGIN_USDT","25"))
+    if not (0 < margin <= MAX_MARGIN_USDT):
+        disable_live_orders("AUTO_MARGIN_OUT_OF_RANGE")
+        return {"enabled":False,"submitted":0,"reason":"AUTO_MARGIN_OUT_OF_RANGE"}
+    submitted=[]; skipped=[]
+    for sig in (scan_result.get("longs",[]) + scan_result.get("shorts",[])):
+        if not isinstance(sig,dict) or int(sig.get("score") or 0)<85: continue
+        symbol=str(sig.get("symbol") or "").upper(); side=str(sig.get("side") or "").upper()
+        try: entry=float(sig.get("price") or 0)
+        except (TypeError,ValueError): continue
+        if not symbol.endswith("_USDT") or entry<=0 or side not in ("LONG","SHORT"): continue
+        stop=entry*(0.997 if side=="LONG" else 1.003)
+        target=entry*(1.006 if side=="LONG" else 0.994)
+        bucket=datetime.now(timezone.utc).strftime("%Y%m%d%H")
+        idem="auto:mexc:"+symbol+":"+side+":"+bucket
+        try:
+            check=trade_preflight({"symbol":symbol,"side":side,"margin":margin,"leverage":MAX_LEVERAGE,"stop_loss":stop,"take_profit":target})
+            if not check.get("ok"):
+                skipped.append({"symbol":symbol,"reason":check.get("error","PREFLIGHT_FAILED")}); continue
+            intent,created=create_trade_intent(symbol,side,idem,margin,MAX_LEVERAGE,stop,target)
+            if intent.get("status")=="AWAITING_CONFIRMATION": intent=transition_trade_intent(intent["id"],"PREFLIGHTED")
+            result=execute_preflighted_trade_intent(intent["id"])
+            submitted.append({"symbol":symbol,"side":side,"status":result.get("status"),"order_sent":bool(result.get("order_sent"))})
+            if result.get("status") in ("UNPROTECTED_POSITION","PARTIAL_ORDER_CANCEL_HANDLER_MISSING","PARTIAL_ORDER_CANCEL_NOT_VERIFIED","PARTIAL_ORDER_CANCEL_ERROR"):
+                disable_live_orders("AUTO_EXECUTION_PROTECTION_OR_PARTIAL_FILL_FAILURE"); break
+        except Exception as exc:
+            skipped.append({"symbol":symbol,"reason":str(exc)[:100]})
+    return {"enabled":True,"submitted":sum(1 for x in submitted if x["order_sent"]),"results":submitted[:20],"skipped":skipped[:20]}
+
 def scan_loop():
     while True:
         with LOCK:
@@ -272,6 +370,7 @@ def scan_loop():
                 print("[scanner] "+name+" started",flush=True)
                 result=fn()
                 with LOCK: STATE["exchanges"][name]=result
+                # Scanning only: never submit live orders from background signal discovery.
                 print("[scanner] "+name+" complete scanned="+str(result.get("scanned",0))+" total="+str(result.get("contracts_total",0))+" failed="+str(result.get("failed",0))+" signals="+str(result.get("signals",0)),flush=True)
             except Exception as e:
                 message=name+": "+str(e)[:180]
@@ -350,7 +449,8 @@ def mexc_private_post(path, payload):
 def mexc_contract_sizing(symbol, margin_usdt=25, leverage=10):
     """Read-only contract validation and conservative market-order volume estimate."""
     from decimal import Decimal, ROUND_DOWN
-    meta=get_json("https://api.mexc.com/api/v1/contract/detail/country?"+urlencode({"symbol":symbol}))
+    # Futures metadata uses the dedicated contract API host.
+    meta=get_json("https://contract.mexc.com/api/v1/contract/detail/country?"+urlencode({"symbol":symbol}))
     if not meta.get("success"): raise RuntimeError("MEXC_CONTRACT_METADATA_FAILED")
     item=meta.get("data")
     if isinstance(item,list): item=next((x for x in item if x.get("symbol")==symbol),None)
@@ -367,7 +467,7 @@ def mexc_contract_sizing(symbol, margin_usdt=25, leverage=10):
     min_vol=Decimal(str(item.get("minVol") or "0"))
     max_vol=Decimal(str(item.get("maxVol") or "0"))
     if min(contract_size,vol_unit,min_vol,max_vol)<=0: raise RuntimeError("INVALID_CONTRACT_PRECISION")
-    tick=get_json("https://api.mexc.com/api/v1/contract/ticker?"+urlencode({"symbol":symbol}))
+    tick=get_json("https://contract.mexc.com/api/v1/contract/ticker?"+urlencode({"symbol":symbol}))
     td=tick.get("data")
     if isinstance(td,list): td=next((x for x in td if x.get("symbol")==symbol),None)
     if not isinstance(td,dict): raise RuntimeError("MEXC_TICKER_UNAVAILABLE")
@@ -792,7 +892,7 @@ def find_position_for_fill(symbol, side, order):
         return None
     if float(order.get("dealVol") or 0)<=0 or float(order.get("dealAvgPrice") or 0)<=0:
         return None
-    positions=mexc_private_get("/api/v1/private/position/open_positions") or []
+    positions=mexc_open_position_rows()
     want_type=1 if side=="LONG" else 2
     order_pid=str(order.get("positionId") or "")
     # Never infer ownership from symbol/side alone: an existing manual position
@@ -879,6 +979,23 @@ def verify_position_tpsl(position, stop_loss, take_profit):
         return assessment
     return {"verified":False,"position_id":pid,"status":assessment.get("status","TP_SL_NOT_VERIFIED"),
             "active_candidates":assessment.get("active_tpsl_orders",0)}
+
+def mexc_open_position_rows():
+    """Normalize the MEXC open_positions data payload; reject unknown shapes."""
+    raw=mexc_private_get("/api/v1/private/position/open_positions")
+    if raw is None or raw==[]:
+        return []
+    if isinstance(raw,list):
+        return raw
+    if isinstance(raw,dict):
+        for key in ("resultList","list","positions"):
+            value=raw.get(key)
+            if isinstance(value,list):
+                return value
+        if raw.get("total",0)==0 and not any(isinstance(v,list) for v in raw.values()):
+            return []
+    raise RuntimeError("MEXC_OPEN_POSITIONS_RESPONSE_FORMAT_INVALID")
+
 
 def active_open_positions(positions):
     """Only count genuinely open positions; never treat closed/zero-volume rows as live."""
@@ -982,6 +1099,75 @@ def mexc_connection_probe():
         code=msg if msg.startswith("MEXC_") else "MEXC_CONNECTION_FAILED"
         return {"configured":True,"authenticated":False,"orders_enabled":False,"error":code,"checked_at":datetime.now(timezone.utc).isoformat()}
 
+def execute_preflighted_trade_intent(intent_id):
+    """Explicitly confirmed execution entrypoint; guarded by two independent kill switches."""
+    if os.environ.get("XTRA_LIVE_TRADING","").strip() != "1":
+        return {"ok":False,"status":"LIVE_TRADING_ENV_DISABLED","order_sent":False}
+    if not get_live_order_switch():
+        return {"ok":False,"status":"DATABASE_LIVE_SWITCH_DISABLED","order_sent":False}
+    recovery=execution_recovery_gate()
+    if not recovery.get("ok"):
+        return {"ok":False,"status":"EXECUTION_RECOVERY_REQUIRED","recovery":recovery,"order_sent":False}
+    try:
+        mode=configured_position_mode()
+        positions=active_open_positions(mexc_open_position_rows())
+        if len(positions)>=MAX_OPEN_POSITIONS:
+            return {"ok":False,"status":"MAX_OPEN_POSITIONS_REACHED","order_sent":False}
+        pnl=bot_daily_loss_status()
+        if not pnl.get("ok"):
+            return {"ok":False,"status":"DAILY_LOSS_LIMIT_OR_RECONCILIATION_HALT","risk":pnl,"order_sent":False}
+        with DB_LOCK, db_connect() as con:
+            row=con.execute("SELECT * FROM trade_intents WHERE id=?",(str(intent_id),)).fetchone()
+        if not row:
+            return {"ok":False,"status":"TRADE_INTENT_NOT_FOUND","order_sent":False}
+        intent=dict(row)
+        if intent.get("status")!="PREFLIGHTED":
+            return {"ok":False,"status":"INTENT_NOT_PREFLIGHTED","current_status":intent.get("status"),"order_sent":False}
+        if float(intent.get("margin_usdt") or 0)<=0 or float(intent["margin_usdt"])>MAX_MARGIN_USDT or int(intent.get("leverage") or 0)!=MAX_LEVERAGE:
+            return {"ok":False,"status":"RISK_LIMIT_INVALID","order_sent":False}
+        claim=claim_trade_intent_for_submission(intent_id)
+        if not claim.get("claimed"):
+            return {"ok":False,"status":"INTENT_CLAIM_FAILED","current_status":claim.get("status"),"order_sent":False}
+        intent=claim["intent"]
+        intent["position_mode"]=mode
+        from execution_flow import execute_claimed_intent
+        import live_execution
+        def mark_filled(*,order_id,position_id,entry_price):
+            return transition_trade_intent(intent["id"],"FILLED",order_id=order_id,position_id=position_id,entry_price=entry_price)
+        def mark_protected():
+            return transition_trade_intent(intent["id"],"PROTECTED")
+        def mark_failed(*,error_code):
+            return transition_trade_intent(intent["id"],"FAILED",error_code=error_code)
+        result=execute_claimed_intent(
+            intent,
+            calculate_volume=lambda symbol,margin,leverage:mexc_contract_sizing(symbol,margin,leverage),
+            submit_entry=lambda **kw:live_execution.submit_market_entry(**kw),
+            lookup_order=lambda symbol,oid:mexc_order_by_external_oid(symbol,oid),
+            find_position=find_position_for_fill,
+            place_tpsl=lambda **kw:live_execution.place_position_tpsl(**kw),
+            verify_tpsl=verify_position_tpsl,
+            mark_filled=mark_filled,
+            mark_protected=mark_protected,
+            cancel_entry=lambda symbol,oid:live_execution.cancel_order_by_external_oid(symbol,oid),
+            # Protective failure is alert-only. Never submit a second live order
+            # (including an emergency close) without a separate user confirmation.
+            on_unprotected=lambda **kw:trigger_unprotected_position_alert(**kw),
+            mark_failed=mark_failed,
+        )
+        # Report a sent order only for states that prove an entry fill was
+        # reconciled. Unknown submission outcomes are not reported as success.
+        result["order_sent"] = result.get("status") in (
+            "PROTECTED", "UNPROTECTED_POSITION",
+            "PARTIAL_ORDER_CANCEL_HANDLER_MISSING",
+            "PARTIAL_ORDER_CANCEL_NOT_VERIFIED",
+            "PARTIAL_ORDER_CANCEL_ERROR",
+        )
+        return result
+    except Exception as exc:
+        disable_live_orders("EXECUTION_ENTRYPOINT_ERROR")
+        return {"ok":False,"status":"EXECUTION_ENTRYPOINT_ERROR","error":str(exc)[:120],"order_sent":False}
+
+
 class Handler(BaseHTTPRequestHandler):
     def send_json(self,obj):
         body=json.dumps(obj,separators=(",",":"),allow_nan=False).encode()
@@ -993,6 +1179,38 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS"); self.send_header("Access-Control-Allow-Headers","Content-Type, X-XTRA-Confirm, X-XTRA-Token")
         self.end_headers()
     def do_POST(self):
+        if self.path=="/api/mexc/positions/tpsl-apply":
+            if not app_authorized(self.headers):
+                self.send_json({"ok":False,"error":"APP_AUTH_REQUIRED","order_sent":False}); return
+            if self.headers.get("X-XTRA-Confirm","").strip()!="APPLY_TPSL":
+                self.send_response(403); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"EXPLICIT_TPSL_CONFIRMATION_REQUIRED","order_sent":false}'); return
+            try:
+                length=int(self.headers.get("Content-Length","0"))
+                if length<2 or length>1024: raise ValueError("INVALID_BODY_SIZE")
+                body=json.loads(self.rfile.read(length).decode("utf-8"))
+                self.send_json(apply_manual_position_tpsl(body.get("position_id")))
+            except Exception as exc:
+                self.send_json({"ok":False,"error":str(exc)[:140],"order_sent":False})
+            return
+        if self.path == "/api/trade/execute":
+            if not app_authorized(self.headers):
+                self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED","order_sent":false}'); return
+            if self.headers.get("X-XTRA-Confirm","").strip() != "EXECUTE":
+                self.send_response(403); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"EXPLICIT_EXECUTION_CONFIRMATION_REQUIRED","order_sent":false}'); return
+            try:
+                length=int(self.headers.get("Content-Length","0"))
+                if length<2 or length>1024: raise ValueError("INVALID_BODY_SIZE")
+                body=json.loads(self.rfile.read(length).decode("utf-8"))
+                intent_id=str(body.get("intent_id") or "").strip()
+                if not intent_id: raise ValueError("INTENT_ID_REQUIRED")
+                self.send_json(execute_preflighted_trade_intent(intent_id))
+            except Exception as exc:
+                self.send_json({"ok":False,"error":str(exc)[:120],"order_sent":False})
+            return
+
         if self.path == "/api/backtest/batch":
             if not app_authorized(self.headers):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
@@ -1079,6 +1297,44 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             self.send_json({"ok":False,"orders_enabled":False,"order_sent":False,"error":str(e)[:120]})
     def do_GET(self):
+        # Public read-only market-data proxy. Keeps exchange API access on the cloud
+        # worker so Android WebView/browser CORS restrictions cannot blank the dashboard.
+        parsed=urllib.parse.urlsplit(self.path)
+        if parsed.path=="/api/market/tickers":
+            try:
+                exchange=(urllib.parse.parse_qs(parsed.query).get("exchange",[""])[0]).lower()
+                if exchange=="binance":
+                    payload=get_json("https://fapi.binance.com/fapi/v1/ticker/24hr",timeout=12)
+                elif exchange=="mexc":
+                    payload=get_json("https://api.mexc.com/api/v1/contract/ticker",timeout=15)
+                else:
+                    self.send_json({"ok":False,"error":"INVALID_EXCHANGE"}); return
+                self.send_json(payload)
+            except Exception as exc:
+                self.send_json({"ok":False,"error":"MARKET_TICKER_UPSTREAM_FAILED","detail":str(exc)[:100]})
+            return
+        if parsed.path=="/api/market/klines":
+            try:
+                q=urllib.parse.parse_qs(parsed.query)
+                exchange=q.get("exchange",[""])[0].lower()
+                symbol=q.get("symbol",[""])[0].upper()
+                if not symbol or len(symbol)>40 or not all(ch.isalnum() or ch=="_" for ch in symbol):
+                    raise ValueError("INVALID_SYMBOL")
+                if exchange=="binance":
+                    interval=q.get("interval",["15m"])[0]
+                    if interval not in ("1m","5m","15m","30m","1h","4h","1d"): raise ValueError("INVALID_INTERVAL")
+                    params=urllib.parse.urlencode({"symbol":symbol,"interval":interval,"limit":100})
+                    payload=get_json("https://fapi.binance.com/fapi/v1/klines?"+params,timeout=12)
+                elif exchange=="mexc":
+                    interval=q.get("interval",["Min15"])[0]
+                    if interval not in ("Min1","Min5","Min15","Min30","Min60","Hour4","Day1"): raise ValueError("INVALID_INTERVAL")
+                    payload=get_json("https://api.mexc.com/api/v1/contract/kline/"+urllib.parse.quote(symbol,safe="_")+"?"+urllib.parse.urlencode({"interval":interval}),timeout=12)
+                else:
+                    raise ValueError("INVALID_EXCHANGE")
+                self.send_json(payload)
+            except Exception as exc:
+                self.send_json({"ok":False,"error":"MARKET_KLINES_UPSTREAM_FAILED","detail":str(exc)[:100]})
+            return
         if self.path=="/health":
             self.send_json({"ok":True,"service":"xtra-trade-pro","worker":"market_scanner","orders_enabled":False}); return
         if self.path=="/api/mexc/connection":
@@ -1086,6 +1342,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
                 self.wfile.write(b'{"authenticated":false,"error":"APP_AUTH_REQUIRED"}'); return
             self.send_json(mexc_connection_probe()); return
+        if parsed.path=="/api/mexc/positions/tpsl-preview":
+            if not app_authorized(self.headers):
+                self.send_json({"ok":False,"error":"APP_AUTH_REQUIRED"}); return
+            try:
+                pid=urllib.parse.parse_qs(parsed.query).get("position_id",[""])[0]
+                self.send_json(manual_position_tpsl_preview(pid))
+            except Exception as exc:
+                self.send_json({"ok":False,"error":str(exc)[:140]})
+            return
         if self.path=="/api/mexc/positions":
             if not app_authorized(self.headers):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
@@ -1157,6 +1422,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
                 self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
             self.send_json({"ok":True,"daily_risk":bot_daily_loss_status(),"orders_enabled":False}); return
+        if self.path=="/api/trade/execution-status":
+            if not app_authorized(self.headers):
+                self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"APP_AUTH_REQUIRED"}'); return
+            env_enabled=os.environ.get("XTRA_LIVE_TRADING","").strip()=="1"
+            db_enabled=get_live_order_switch()
+            self.send_json({"ok":True,"execution_code_present":True,
+                "environment_live_switch":env_enabled,"database_live_switch":db_enabled,
+                "orders_enabled":bool(env_enabled and db_enabled),
+                "order_submission_available":bool(env_enabled and db_enabled),
+                "mode":"LIVE_DISABLED" if not (env_enabled and db_enabled) else "LIVE_SWITCHES_ENABLED",
+                "note":"Status only; this endpoint never submits an exchange order."})
+            return
         if self.path=="/api/trade/intents":
             if not app_authorized(self.headers):
                 self.send_response(401); self.send_header("Content-Type","application/json"); self.end_headers()
@@ -1173,10 +1451,41 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(404); self.end_headers()
     def log_message(self,fmt,*args): print("[http] "+(fmt%args),flush=True)
 
+
+def emergency_close_unprotected_position(*, intent, position, reason):
+    """Persist incident, request one exact-position close, and verify exchange state."""
+    incident = trigger_unprotected_position_alert(intent=intent, position=position, reason=reason)
+    try:
+        import live_execution
+        close = live_execution.close_exact_position(
+            position, position_mode=int(position.get("positionMode") or configured_position_mode())
+        )
+        order = mexc_order_by_external_oid(position["symbol"], close["external_oid"])
+        if not isinstance(order, dict) or str(order.get("externalOid") or "") != close["external_oid"]:
+            return {**incident, "automatic_close": False, "close_status": "CLOSE_ORDER_NOT_RECONCILED"}
+        if int(order.get("state", 0)) != 3 or float(order.get("dealVol") or 0) <= 0:
+            return {**incident, "automatic_close": False, "close_status": "CLOSE_ORDER_NOT_FILLED_OR_UNCERTAIN"}
+        remaining = [
+            row for row in mexc_open_position_rows()
+            if str(row.get("positionId") or "") == str(position.get("positionId"))
+            and int(row.get("state", 1)) == 1 and float(row.get("holdVol") or 0) > 0
+        ]
+        if remaining:
+            return {**incident, "automatic_close": False, "close_status": "POSITION_STILL_OPEN"}
+        return {**incident, "automatic_close": True, "close_status": "POSITION_CLOSED_AND_VERIFIED"}
+    except Exception as exc:
+        return {**incident, "automatic_close": False,
+                "close_status": "CLOSE_FAILED_OR_UNCERTAIN", "close_error": str(exc)[:120]}
+
+
 if __name__=="__main__":
     init_trade_db()
-    disable_live_orders("LIVE_EXECUTION_NOT_IMPLEMENTED")
+    # Keep the persisted live-order switch fail-closed (default 0), but do not
+    # overwrite an operator-controlled switch on every process restart. The
+    # authenticated, per-intent execution route is installed; both independent
+    # live switches must still be deliberately enabled before any order can send.
+    import live_execution  # noqa: F401 - verify execution module is packaged at startup
+    print("XTRA worker started; execution route installed; live-order switches remain fail-closed",flush=True)
 
     threading.Thread(target=scan_loop,daemon=True).start()
-    print("XTRA manual-only scanner started; exchange order submission is not installed",flush=True)
     ThreadingHTTPServer(("0.0.0.0",PORT),Handler).serve_forever()

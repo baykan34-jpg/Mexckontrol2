@@ -1,0 +1,92 @@
+name: Validate XTRA TRADE PRO VPS deployment
+
+on:
+  push:
+    branches: [xtra-auto-execution-safety]
+    paths:
+      - "railway/**"
+      - "docker-compose.vps.yml"
+      - "Caddyfile"
+      - ".env.vps.example"
+      - "xtra-pro/index.html"
+      - ".github/workflows/vps-worker-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build worker image
+        run: docker build -f railway/Dockerfile -t xtra-trade-pro-worker:test .
+
+      - name: Start worker with persistent test volume
+        run: |
+          docker volume create xtra-test-data
+          docker run -d --name xtra-worker-test \
+            -p 127.0.0.1:18080:8080 \
+            -e PORT=8080 \
+            -e XTRA_DATA_DIR=/data \
+            -e XTRA_LIVE_TRADING=0 \
+            -e XTRA_MANUAL_TPSL_ENABLED=0 \
+            -e SCAN_INTERVAL_SECONDS=3600 \
+            -v xtra-test-data:/data \
+            xtra-trade-pro-worker:test
+
+      - name: Check health and fail-closed execution status
+        run: |
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/health >/tmp/health.json; then break; fi
+            sleep 2
+          done
+          cat /tmp/health.json
+          python3 - <<'PY'
+          import json, urllib.request
+          health=json.load(open('/tmp/health.json'))
+          assert health.get('ok') is True
+          assert health.get('orders_enabled') is False
+          schema=json.load(urllib.request.urlopen('http://127.0.0.1:18080/health/db-schema'))
+          assert schema.get('table_exists') is True
+          assert schema.get('margin_schema_max_50') is True
+          assert schema.get('orders_enabled') is False
+          PY
+
+      - name: Restart worker and verify persistent database
+        run: |
+          docker rm -f xtra-worker-test
+          docker run -d --name xtra-worker-test \
+            -p 127.0.0.1:18080:8080 \
+            -e PORT=8080 \
+            -e XTRA_DATA_DIR=/data \
+            -e XTRA_LIVE_TRADING=0 \
+            -e XTRA_MANUAL_TPSL_ENABLED=0 \
+            -e SCAN_INTERVAL_SECONDS=3600 \
+            -v xtra-test-data:/data \
+            xtra-trade-pro-worker:test
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/health/db-schema >/tmp/schema.json; then break; fi
+            sleep 2
+          done
+          cat /tmp/schema.json
+          python3 - <<'PY'
+          import json
+          schema=json.load(open('/tmp/schema.json'))
+          assert schema.get('table_exists') is True
+          assert schema.get('margin_schema_max_50') is True
+          assert schema.get('orders_enabled') is False
+          PY
+
+      - name: Validate Docker Compose configuration
+        run: |
+          cp .env.vps.example .env
+          sed -i 's#api.example.com#api.xtra-test.invalid#' .env
+          docker compose -f docker-compose.vps.yml config --quiet
+
+      - name: Print worker logs on failure
+        if: failure()
+        run: docker logs xtra-worker-test || true

@@ -150,8 +150,10 @@ def submit_market_entry(symbol, side, volume, leverage=10, position_mode=1, exte
 
 def place_position_tpsl(position_id, volume, stop_loss, take_profit):
     """Attach market TP and SL to a specific, already-open position."""
-    if not live_trading_enabled():
-        raise MexcExecutionError("LIVE_TRADING_DISABLED")
+    # Narrow manual-position protection gate; never enables market entries or closes.
+    if (os.environ.get("XTRA_MANUAL_TPSL_ENABLED", "").strip() != "1"
+            and not live_trading_enabled()):
+        raise MexcExecutionError("MANUAL_TPSL_DISABLED")
     if int(position_id) <= 0 or float(volume) <= 0:
         raise MexcExecutionError("INVALID_POSITION")
     if float(stop_loss) <= 0 or float(take_profit) <= 0:
@@ -174,3 +176,78 @@ def place_position_tpsl(position_id, volume, stop_loss, take_profit):
     if not data:
         raise MexcExecutionError("MEXC_TPSL_RESPONSE_EMPTY")
     return data
+
+
+def cancel_order_by_external_oid(symbol, external_oid):
+    """Cancel only the exact persisted order; caller must re-query and verify final state."""
+    if not live_trading_enabled():
+        raise MexcExecutionError("LIVE_TRADING_DISABLED")
+    symbol = str(symbol).upper().strip()
+    external_oid = str(external_oid).strip()
+    if (not symbol.endswith("_USDT") or not symbol.replace("_", "").isalnum()
+            or not external_oid.startswith("XTRA") or len(external_oid) > 32
+            or not external_oid.isalnum()):
+        raise MexcExecutionError("INVALID_ORDER_CANCEL")
+    data = _signed_post("/api/v1/private/order/cancel_with_external", {
+        "symbol": symbol,
+        "externalOid": external_oid,
+    })
+    if not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], dict):
+        raise MexcExecutionError("CANCEL_RESPONSE_AMBIGUOUS")
+    result = data[0]
+    if int(result.get("errorCode", -1)) != 0:
+        raise MexcExecutionError("CANCEL_NOT_CONFIRMED")
+    return {"order_id": str(result.get("orderId") or ""), "cancel_requested": True,
+            "external_oid": external_oid}
+
+
+
+def close_exact_position(position, position_mode=1, external_oid=None):
+    """Submit a market close scoped to one verified live position.
+
+    Hedge mode uses the positionId and opposite close side; MEXC does not
+    accept reduceOnly in hedge mode. One-way mode additionally sets reduceOnly.
+    This primitive deliberately does not retry or claim closure: callers must
+    reconcile the returned externalOid and verify the position is gone.
+    """
+    if not live_trading_enabled():
+        raise MexcExecutionError("LIVE_TRADING_DISABLED")
+    if not isinstance(position, dict):
+        raise MexcExecutionError("POSITION_REQUIRED")
+    symbol = str(position.get("symbol") or "").upper().strip()
+    try:
+        position_id = int(position.get("positionId") or 0)
+        position_type = int(position.get("positionType") or 0)
+        state = int(position.get("state") or 0)
+        volume = float(position.get("holdVol") or 0)
+        open_type = int(position.get("openType") or 2)
+        mode = int(position_mode)
+    except (TypeError, ValueError):
+        raise MexcExecutionError("INVALID_POSITION_DATA")
+    if (not symbol.endswith("_USDT") or not symbol.replace("_", "").isalnum()
+            or position_id <= 0 or position_type not in (1, 2)
+            or state != 1 or volume <= 0 or open_type not in (1, 2)
+            or mode not in (1, 2)):
+        raise MexcExecutionError("INVALID_OR_NOT_OPEN_POSITION")
+    oid = str(external_oid or ("XTRA" + uuid.uuid4().hex[:28])).strip()
+    if not oid.startswith("XTRA") or len(oid) > 32 or not oid.isalnum():
+        raise MexcExecutionError("INVALID_EXTERNAL_OID")
+    payload = {
+        "symbol": symbol,
+        "price": "0",
+        "vol": str(position.get("holdVol")),
+        "side": 4 if position_type == 1 else 2,
+        "type": 5,
+        "openType": open_type,
+        "positionId": position_id,
+        "externalOid": oid,
+        "positionMode": mode,
+    }
+    if mode == 2:
+        payload["reduceOnly"] = True
+    data = _signed_post("/api/v1/private/order/create", payload)
+    if not isinstance(data, dict) or not data.get("orderId"):
+        raise MexcExecutionError("MEXC_CLOSE_ORDER_ID_MISSING")
+    return {"order_id": str(data["orderId"]), "external_oid": oid,
+            "position_id": str(position_id), "close_requested": True,
+            "verify_position_closed": True}
