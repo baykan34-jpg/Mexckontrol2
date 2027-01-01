@@ -405,7 +405,7 @@ jobs:
           from pathlib import Path
           import re, subprocess, sys
           html=Path("xtra-pro/index.html").read_text(encoding="utf-8")
-          scripts=re.findall(r"<script\\b[^>]*>([\\s\\S]*?)</script>",html,re.I)
+          scripts=re.findall(r"<script\b[^>]*>([\s\S]*?)</script>",html,re.I)
           if not scripts: raise SystemExit("No inline JavaScript found")
           for i,script in enumerate(scripts):
               p=Path(f"/tmp/xtra-inline-{i}.js")
