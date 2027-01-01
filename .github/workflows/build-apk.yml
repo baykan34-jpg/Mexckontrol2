@@ -298,11 +298,12 @@ jobs:
               else if(stage==3){acted=fillFocused(root,sym);if(acted)p.edit().putInt("mexc_nav_stage",4).apply();}
               else if(stage==4){acted=click(root,new String[]{sym,sym.replace("_",""),sym.replace("_USDT","/USDT"),sym.replace("_USDT","USDT")});if(acted)p.edit().putInt("mexc_nav_stage",5).putString("mexc_nav_status","VERIFYING").apply();}
               else if(stage==5){
-                if(containsAny(root,new String[]{sym,sym.replace("_",""),sym.replace("_USDT","/USDT"),sym.replace("_USDT","USDT")})){
-                  p.edit().putString("mexc_nav_status","VERIFIED").remove("mexc_target_contract").remove("mexc_target_time").remove("mexc_nav_stage").apply();
-                  android.widget.Toast.makeText(this,"MEXC ekranında sözleşme kodu bulundu: "+sym,android.widget.Toast.LENGTH_LONG).show();
-                  acted=true;
-                }
+                // Seeing the symbol in an accessibility tree is not proof that the
+                // contract chart is selected; search results can contain the same text.
+                // Never report VERIFIED without a reliable selected-chart signal.
+                p.edit().putString("mexc_nav_status","UNCONFIRMED").remove("mexc_target_contract").remove("mexc_target_time").remove("mexc_nav_stage").apply();
+                android.widget.Toast.makeText(this,"Sözleşme seçimi tamamlandı; doğru işlem ekranını MEXC'de kontrol edin.",android.widget.Toast.LENGTH_LONG).show();
+                acted=true;
               }
               if(acted)last=System.currentTimeMillis();
             }
