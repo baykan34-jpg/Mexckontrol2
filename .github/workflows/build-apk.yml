@@ -226,6 +226,7 @@ jobs:
           import xml.etree.ElementTree as ET
           root=Path("app/src/main")
           java=next((root/"java").rglob("XtraNotifications.java"))
+          package=".".join(java.relative_to(root/"java").parts[:-1])
           src=java.read_text()
           start=src.find("@JavascriptInterface public void openMexcContract(")
           if start<0: raise SystemExit("openMexcContract missing")
