@@ -321,7 +321,7 @@ jobs:
               AccessibilityNodeInfo root=getRootInActiveWindow();if(root==null)return;
               int stage=p.getInt("mexc_nav_stage",0); boolean acted=false;
               if(stage==0){acted=click(root,new String[]{"Futures","Futures Trading","Vadeli İşlemler","Vadeli"});if(acted)p.edit().putInt("mexc_nav_stage",1).apply();}
-              else if(stage==1){acted=click(root,new String[]{"Search contract","Search","Ara","Sözleşme ara"});if(acted)p.edit().putInt("mexc_nav_stage",2).apply();}
+              else if(stage==1){acted=click(root,new String[]{"Search contract","Search","Ara","Sözleşme ara"})||focusSearch(root);if(acted)p.edit().putInt("mexc_nav_stage",2).apply();}
               else if(stage==2){acted=focusSearch(root);if(acted)p.edit().putInt("mexc_nav_stage",3).apply();}
               else if(stage==3){acted=fillFocused(root,sym);if(acted)p.edit().putInt("mexc_nav_stage",4).apply();}
               else if(stage==4){acted=click(root,new String[]{sym,sym.replace("_",""),sym.replace("_USDT","/USDT"),sym.replace("_USDT","USDT")});if(acted)p.edit().putInt("mexc_nav_stage",5).putString("mexc_nav_status","VERIFYING").apply();}
