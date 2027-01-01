@@ -100,7 +100,7 @@ jobs:
               src = src[:pos] + chr(10) + "        openXtraSignalFromIntent(getIntent());" + src[pos:]
             target.write_text(src, encoding="utf-8")
           if "XtraNotifications" not in src:
-            block = chr(10) + "        " + view + ".getSettings().setJavaScriptEnabled(true);" + chr(10) + "        " + view + ".getSettings().setDomStorageEnabled(true);" + chr(10) + "        " + view + ".getSettings().setAllowFileAccess(true);" + chr(10) + "        " + view + ".getSettings().setAllowContentAccess(true);" + chr(10) + "        " + view + '.addJavascriptInterface(new XtraNotifications(this), "XtraNotifications");' + chr(10) + "        XtraEmergencyScheduler.schedule(this);" + chr(10)
+            block = chr(10) + "        " + view + ".getSettings().setJavaScriptEnabled(true);" + chr(10) + "        " + view + ".getSettings().setDomStorageEnabled(true);" + chr(10) + "        " + view + ".getSettings().setAllowFileAccess(true);" + chr(10) + "        " + view + ".getSettings().setAllowContentAccess(true);" + chr(10) + "        " + view + '.addJavascriptInterface(new XtraNotifications(this, ' + view + '), "XtraNotifications");' + chr(10) + "        XtraEmergencyScheduler.schedule(this);" + chr(10)
             src = src[:insert_at] + block + src[insert_at:]
             target.write_text(src, encoding="utf-8")
           if "XtraNotifications" not in src:
@@ -121,8 +121,8 @@ jobs:
           import android.os.Build;
           import android.webkit.JavascriptInterface;
           public class XtraNotifications {
-            private final Activity activity;
-            public XtraNotifications(Activity a){activity=a; ensureChannel(a);}
+            private final Activity activity; private final android.webkit.WebView webView;
+            public XtraNotifications(Activity a,android.webkit.WebView w){activity=a;webView=w;ensureChannel(a);}
             static void ensureChannel(Context c){if(Build.VERSION.SDK_INT>=26){NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);nm.createNotificationChannel(new NotificationChannel("xtra_emergency","XTRA acil durumlar",NotificationManager.IMPORTANCE_HIGH));}}
             @JavascriptInterface public void requestPermission(){activity.runOnUiThread(()->{if(Build.VERSION.SDK_INT>=33 && activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)activity.requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},9017);});}
             @JavascriptInterface public boolean hasPermission(){return Build.VERSION.SDK_INT<33 || activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS")==android.content.pm.PackageManager.PERMISSION_GRANTED;}
@@ -158,7 +158,7 @@ jobs:
                    java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>8*1024*1024)throw new java.io.IOException("Yanıt çok büyük");out.write(buf,0,n);}in.close();body=out.toString("UTF-8");if(status<200||status>=300)throw new java.io.IOException("HTTP "+status);
                  }catch(Exception e){error=e.getMessage()==null?"Borsa bağlantı hatası":e.getMessage();}finally{if(conn!=null)conn.disconnect();}
                  final String result=body, failure=error;
-                 activity.runOnUiThread(()->{String js="window.onNativeMarketData&&window.onNativeMarketData("+org.json.JSONObject.quote(requestId)+","+org.json.JSONObject.quote(result)+","+org.json.JSONObject.quote(failure.isEmpty()?null:failure)+")";((android.webkit.WebView)activity.findViewById(R.id.webview)).evaluateJavascript(js,null);});
+                 activity.runOnUiThread(()->{String js="window.onNativeMarketData&&window.onNativeMarketData("+org.json.JSONObject.quote(requestId)+","+org.json.JSONObject.quote(result)+","+org.json.JSONObject.quote(failure.isEmpty()?null:failure)+")";webView.evaluateJavascript(js,null);});
                }).start();
              }
           }
