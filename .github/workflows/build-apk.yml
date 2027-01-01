@@ -243,8 +243,7 @@ jobs:
               if(hit==null)throw new IllegalStateException("MEXC uygulaması bulunamadı");
               android.content.Intent launch=new android.content.Intent(android.content.Intent.ACTION_MAIN);launch.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
               launch.setComponent(new android.content.ComponentName(hit.activityInfo.packageName,hit.activityInfo.name));launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);activity.startActivity(launch);
-              if(!XtraMexcAccessibilityService.isEnabled(activity)){android.widget.Toast.makeText(activity,"Sözleşme seçimi için XTRA TRADE PRO erişilebilirlik iznini açın.",android.widget.Toast.LENGTH_LONG).show();activity.startActivity(new android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}
-              else android.widget.Toast.makeText(activity,"MEXC açıldı; "+clean+" sözleşmesine geçiş deneniyor. Emir gönderilmez.",android.widget.Toast.LENGTH_LONG).show();
+              android.widget.Toast.makeText(activity,"MEXC açıldı; "+clean+" sözleşmesine geçiş deneniyor. Erişilebilirlik servisi etkin değilse MEXC ana ekranında kalabilirsiniz. Emir gönderilmez.",android.widget.Toast.LENGTH_LONG).show();
             }catch(Exception e){android.widget.Toast.makeText(activity,"MEXC açılamadı: "+e.getMessage(),android.widget.Toast.LENGTH_LONG).show();}});
           }'''
           src=src[:start]+method+src[end:]
