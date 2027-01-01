@@ -99,7 +99,7 @@ jobs:
               pos = src.index(load_marker) + len(load_marker)
               src = src[:pos] + chr(10) + "        openXtraSignalFromIntent(getIntent());" + src[pos:]
             target.write_text(src, encoding="utf-8")
-          if ".addJavascriptInterface(" not in src:
+          if 'addJavascriptInterface(new XtraNotifications(this, webView), "XtraNotifications")' not in src:
             block = chr(10) + "        " + view + ".getSettings().setJavaScriptEnabled(true);" + chr(10) + "        " + view + ".getSettings().setDomStorageEnabled(true);" + chr(10) + "        " + view + ".getSettings().setAllowFileAccess(true);" + chr(10) + "        " + view + ".getSettings().setAllowContentAccess(true);" + chr(10) + "        " + view + '.addJavascriptInterface(new XtraNotifications(this, ' + view + '), "XtraNotifications");' + chr(10) + "        XtraEmergencyScheduler.schedule(this);" + chr(10)
             src = src[:insert_at] + block + src[insert_at:]
             target.write_text(src, encoding="utf-8")
@@ -107,9 +107,9 @@ jobs:
               block = chr(10) + "        " + view + ".getSettings().setJavaScriptEnabled(true);" + chr(10) + "        " + view + ".getSettings().setDomStorageEnabled(true);" + chr(10) + "        " + view + ".getSettings().setAllowFileAccess(true);" + chr(10) + "        " + view + ".getSettings().setAllowContentAccess(true);" + chr(10) + "        " + view + '.addJavascriptInterface(new XtraNotifications(this), "XtraNotifications");' + chr(10) + "        XtraEmergencyScheduler.schedule(this);" + chr(10)
               src = src[:m.end()] + block + src[m.end():]
               target.write_text(src, encoding="utf-8")
-          if src.count(".addJavascriptInterface(") != 1:
-              raise SystemExit("Android piyasa köprüsü tam olarak bir kez bağlanmalı")
-          if src.index(".addJavascriptInterface(") > src.index('webView.loadUrl("file:///android_asset/index.html")'):
+          if src.count('addJavascriptInterface(new XtraNotifications(this, webView), "XtraNotifications")') != 1:
+              raise SystemExit("XtraNotifications piyasa köprüsü tam olarak bir kez bağlanmalı")
+          if src.index('addJavascriptInterface(new XtraNotifications(this, webView), "XtraNotifications")') > src.index('webView.loadUrl("file:///android_asset/index.html")'):
               raise SystemExit("Android piyasa köprüsü sayfa yüklenmeden önce bağlanmalı")
           if "setJavaScriptEnabled(true)" not in src or "setDomStorageEnabled(true)" not in src:
               raise SystemExit("WebView JavaScript/DOM ayarları eksik")
