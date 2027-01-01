@@ -292,7 +292,7 @@ jobs:
               else if(stage==5){
                 if(containsAny(root,new String[]{sym,sym.replace("_",""),sym.replace("_USDT","/USDT"),sym.replace("_USDT","USDT")})){
                   p.edit().putString("mexc_nav_status","VERIFIED").remove("mexc_target_contract").remove("mexc_target_time").remove("mexc_nav_stage").apply();
-                  android.widget.Toast.makeText(this,"MEXC sözleşmesi ekranda doğrulandı: "+sym,android.widget.Toast.LENGTH_LONG).show();
+                  android.widget.Toast.makeText(this,"MEXC ekranında sözleşme kodu bulundu: "+sym,android.widget.Toast.LENGTH_LONG).show();
                   acted=true;
                 }
               }
@@ -302,9 +302,9 @@ jobs:
               if(n==null)return false;
               if(n.isEditable())return false;
               CharSequence t=n.getText(),d=n.getContentDescription();
-              String a=t==null?"":t.toString().toUpperCase(Locale.ROOT).replace(" ","");
-              String b=d==null?"":d.toString().toUpperCase(Locale.ROOT).replace(" ","");
-              for(String v:labels){String q=v.toUpperCase(Locale.ROOT).replace(" ","");if(!q.isEmpty()&&(a.contains(q)||b.contains(q)))return true;}
+              String a=t==null?"":t.toString().trim().toUpperCase(Locale.ROOT).replace(" ","");
+              String b=d==null?"":d.toString().trim().toUpperCase(Locale.ROOT).replace(" ","");
+              for(String v:labels){String q=v.toUpperCase(Locale.ROOT).replace(" ","");if(!q.isEmpty()&&(a.equals(q)||b.equals(q)))return true;}
               for(int i=0;i<n.getChildCount();i++)if(containsAny(n.getChild(i),labels))return true;
               return false;
             }
