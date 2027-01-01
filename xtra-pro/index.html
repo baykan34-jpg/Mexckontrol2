@@ -404,7 +404,7 @@ goSection('portfolio');
 if($('cloudBaseInput'))$('cloudBaseInput').value=localStorage.getItem('xtraCloudBase')||'';
 if($('cloudBaseStatus'))$('cloudBaseStatus').textContent=localStorage.getItem('xtraCloudBase')?'Kayıtlı: '+localStorage.getItem('xtraCloudBase'):'Mevcut: varsayılan sunucu';
 const DEFAULT_CLOUD_BASE='https://xtra-trade-pro-worker-production.up.railway.app';
-function cloudBase(){return (localStorage.getItem('xtraCloudBase')||DEFAULT_CLOUD_BASE).replace(/\\/$/,'')}
+function cloudBase(){return (localStorage.getItem('xtraCloudBase')||DEFAULT_CLOUD_BASE).replace(/\/$/,'')}
 function cloudApi(path){return cloudBase()+(String(path).startsWith('/')?String(path):'/'+String(path))}
 function saveCloudBase(){
  const field=$('cloudBaseInput'),status=$('cloudBaseStatus'),raw=(field.value||'').trim();
