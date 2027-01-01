@@ -397,6 +397,7 @@ jobs:
           import xml.etree.ElementTree as ET
           mf=Path("app/src/main/AndroidManifest.xml")
           tree=ET.parse(mf); root=tree.getroot(); app=root.find("application")
+          ET.register_namespace("android","http://schemas.android.com/apk/res/android")
           ns="{http://schemas.android.com/apk/res/android}"
           for svc in list(app.findall("service")):
               if svc.get(ns+"name","").endswith("XtraMexcAccessibilityService"):
