@@ -482,7 +482,8 @@ jobs:
           }};
           vm.createContext(sandbox);
           (async () => {
-            const api = await vm.runInContext('(async function(){\\n' + source + '\\n; return {analyze}; })()', sandbox);
+            const nl = String.fromCharCode(10);
+            const api = await vm.runInContext('(async function(){' + nl + source + nl + '; return {analyze}; })()', sandbox);
             const up = await api.analyze('binance', ['BULLUSDT'], [{symbol:'BULLUSDT'}]);
             const down = await api.analyze('binance', ['BEARUSDT'], [{symbol:'BEARUSDT'}]);
             if (up.length !== 1 || up[0].side !== 'LONG' || up[0].score < 65) throw new Error('Synthetic bullish market did not produce a valid LONG signal');
