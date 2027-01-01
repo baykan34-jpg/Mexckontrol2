@@ -384,8 +384,8 @@ header{background:rgba(2,9,18,.98);border-bottom:1px solid #123b5e;padding:calc(
 </section>
 <section class="app-category" id="settings-category"><div class="section" id="settings"><h2>Ayarlar</h2><span class="hint">Uygulama ve güvenlik</span></div><div class="card" style="display:grid;gap:10px"><div><b>Bildirimler</b><div class="meta" id="settingsNotificationStatus">İzin durumu kontrol ediliyor…</div></div><button onclick="enableSignalNotifications()">Sinyal bildirimlerini etkinleştir</button><div class="meta" id="signalNotificationStatus">Yeni LONG / SHORT sinyalleri için bildirim izni gerekir.</div><div style="height:1px;background:var(--line)"></div><div><b>Bulut sunucu adresi</b><div class="meta">VPS kurulduğunda HTTPS API adresini buraya yaz. Boş bırakırsan mevcut varsayılan adres kullanılır.</div><input id="cloudBaseInput" class="trade-input" type="url" inputmode="url" placeholder="https://api.ornekalanadi.com"><button onclick="saveCloudBase()">Sunucu adresini kaydet</button><div class="meta" id="cloudBaseStatus">Mevcut: varsayılan sunucu</div></div><div><b>Bulut erişim anahtarı</b><div class="meta" id="settingsTokenStatus">Erişim anahtarı kontrol ediliyor…</div></div><button onclick="goSection('cloudPanel')">Bulut erişim anahtarına git</button><div style="height:1px;background:var(--line)"></div><div><b>Uygulama güncellemesi</b><div class="meta" id="appUpdateStatus">Yeni sürümü uygulama içinden kontrol edip indirebilirsin.</div></div><button onclick="startAppUpdate()">Güncellemeyi kontrol et ve indir</button><div style="height:1px;background:var(--line)"></div><div><b>İşlem güvenliği</b><div class="meta">Gerçek emir gönderimi kapalıdır. Bot yalnızca tarama, sinyal, analiz ve pozisyon takibi yapar; gerçek işlemler MEXC uygulamasında manuel yönetilir.</div><b style="color:var(--green)">GERÇEK EMİR: KAPALI</b></div></div>
 
-<div class="card" id="cloudPanel" style="margin-top:10px"><div class="qhead"><b>BULUT TARAMASI</b><span id="cloudState">Bağlanıyor…</span></div><div class="meta" id="cloudSummary">Sunucu arka planda MEXC + Binance vadeli piyasalarını tarıyor.</div><div class="meta" id="cloudLeaders" style="margin-top:6px"></div><div class="toolbar" style="margin-top:10px"><button id="scanPauseBtn" onclick="setCloudScanning(false)">Taramayı durdur</button><button id="scanResumeBtn" onclick="setCloudScanning(true)">Taramayı başlat</button></div><div class="meta" id="scanControlStatus" style="margin-top:6px">Tarama kontrolü sunucuya bağlanıyor.</div></div>
-<div class="card" id="cloudAccessCard" style="margin-top:10px"><b>Güvenli bulut erişimi</b><div class="meta">Sunucu erişim anahtarını buraya gir. Bu anahtar MEXC API anahtarından farklıdır.</div><input id="appToken" class="trade-input" type="password" autocomplete="off" placeholder="Bulut erişim anahtarı"><button style="margin-top:8px" onclick="saveAppToken()">Bağlantı anahtarını kaydet</button><div class="meta" id="appTokenState">Anahtar bu cihazda saklanır.</div></div>
+<div class="card" id="cloudPanel" style="margin-top:10px"><div class="qhead"><b>TELEFONDA YEREL TARAMA</b><span id="cloudState">Cihaz hazırlanıyor…</span></div><div class="meta" id="cloudSummary">Binance ve MEXC herkese açık vadeli piyasa verileri doğrudan telefondan alınır. Tarama sunucu gerektirmez.</div><div class="meta" id="cloudLeaders" style="margin-top:6px"></div><div class="toolbar" style="margin-top:10px"><button id="scanPauseBtn" onclick="setCloudScanning(false)">Taramayı durdur</button><button id="scanResumeBtn" onclick="setCloudScanning(true)">Taramayı başlat</button></div><div class="meta" id="scanControlStatus" style="margin-top:6px">Tarama yalnızca uygulama açıkken çalışır.</div></div>
+<div class="card" id="cloudAccessCard" style="display:none;margin-top:10px"><b>Güvenli bulut erişimi</b><div class="meta">Sunucu erişim anahtarını buraya gir. Bu anahtar MEXC API anahtarından farklıdır.</div><input id="appToken" class="trade-input" type="password" autocomplete="off" placeholder="Bulut erişim anahtarı"><button style="margin-top:8px" onclick="saveAppToken()">Bağlantı anahtarını kaydet</button><div class="meta" id="appTokenState">Anahtar bu cihazda saklanır.</div></div>
 
 </section><div class="footer">XTRA TRADE PRO · Veriler Binance & MEXC herkese açık piyasa API'lerinden alınır.<br>Bu ekran yatırım tavsiyesi değildir. Simülasyon modudur; gerçek emir göndermez.</div>
 </main>
@@ -416,8 +416,18 @@ const $=id=>document.getElementById(id);let mode='all',exchangeMode='all',data={
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:6});const pct=n=>(n>=0?'+':'')+n.toFixed(2)+'%';
 let nativeMarketSeq=0;const nativeMarketPending=new Map();
 window.onNativeMarketData=function(id,body,error){const p=nativeMarketPending.get(String(id));if(!p)return;nativeMarketPending.delete(String(id));if(error){p.reject(Error(error));return}try{p.resolve(JSON.parse(body))}catch(e){p.reject(e)}};
-async function get(url){const u=new URL(url,location.href);if(!localStorage.getItem('xtraCloudBase')&&window.XtraNotifications&&typeof window.XtraNotifications.fetchMarket==='function'&&u.pathname.startsWith('/api/market/')){const exchange=(u.searchParams.get('exchange')||'').toLowerCase(),kind=u.pathname.endsWith('/tickers')?'tickers':u.pathname.endsWith('/klines')?'klines':'';if(!['binance','mexc'].includes(exchange)||!kind)throw Error('Geçersiz piyasa isteği');const id=String(++nativeMarketSeq);return new Promise((resolve,reject)=>{nativeMarketPending.set(id,{resolve,reject});try{window.XtraNotifications.fetchMarket(id,exchange,kind,u.searchParams.get('symbol')||'',u.searchParams.get('interval')||'15m')}catch(e){nativeMarketPending.delete(id);reject(e)}setTimeout(()=>{const p=nativeMarketPending.get(id);if(p){nativeMarketPending.delete(id);p.reject(Error('Borsa bağlantısı zaman aşımına uğradı'))}},15000)})}let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
+async function get(url){const u=new URL(url,location.href);if(localStorage.getItem('xtraLocalMode')!=='0'&&window.XtraNotifications&&typeof window.XtraNotifications.fetchMarket==='function'&&u.pathname.startsWith('/api/market/')){const exchange=(u.searchParams.get('exchange')||'').toLowerCase(),kind=u.pathname.endsWith('/tickers')?'tickers':u.pathname.endsWith('/klines')?'klines':'';if(!['binance','mexc'].includes(exchange)||!kind)throw Error('Geçersiz piyasa isteği');const id=String(++nativeMarketSeq);return new Promise((resolve,reject)=>{nativeMarketPending.set(id,{resolve,reject});try{window.XtraNotifications.fetchMarket(id,exchange,kind,u.searchParams.get('symbol')||'',u.searchParams.get('interval')||'15m')}catch(e){nativeMarketPending.delete(id);reject(e)}setTimeout(()=>{const p=nativeMarketPending.get(id);if(p){nativeMarketPending.delete(id);p.reject(Error('Borsa bağlantısı zaman aşımına uğradı'))}},15000)})}let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
+let localScanningEnabled=localStorage.getItem('xtraLocalScanning')!=='0';
+let localSignalSnapshotReady=false;
+function notifyLocalSignals(){
+ const current={};
+ for(const x of [...data.binance,...data.mexc]) if((x.side==='LONG'||x.side==='SHORT')&&Number(x.score)>=65) current[x.exchange+':'+x.symbol]=x.side;
+ let previous={};try{previous=JSON.parse(localStorage.getItem('xtraLocalSignals')||'{}')||{}}catch(e){}
+ if(localSignalSnapshotReady){let sent=0;for(const [key,side] of Object.entries(current)){if(previous[key]!==side&&sent<6){const parts=key.split(':');const title='XTRA TRADE PRO · '+side;const body=parts[0]+' '+parts.slice(1).join(':')+' · Güç '+(side==='LONG'?'LONG':'SHORT');try{if(window.XtraNotifications&&XtraNotifications.hasPermission())XtraNotifications.notifyNow(title,body,Math.floor(Date.now()/1000)+sent)}catch(e){}sent++;}}}
+ localStorage.setItem('xtraLocalSignals',JSON.stringify(current));localSignalSnapshotReady=true;
+}
 async function scan(){
+ if(!localScanningEnabled)return;
  $('updated').textContent='Borsalardan fiyat verisi alınıyor…';
  const btn=document.querySelector('.toolbar button');if(btn)btn.disabled=true;
  try{
@@ -446,6 +456,7 @@ async function scan(){
   }else{marketInfo.mexc=null;data.mexc=[];$('btcMexc').textContent='—';$('btcMexcCh').textContent='MEXC verisi alınamadı'}
   
   render();
+  notifyLocalSignals();
   checkPaperStops();
   $('updated').textContent=(br.status==='fulfilled'||mr.status==='fulfilled')?'Son güncelleme '+new Date().toLocaleTimeString('tr-TR'):'Borsa bağlantısı kurulamadı';
   
@@ -579,15 +590,10 @@ async function loadMexcPositions(){
 }
 async function loadMexcAccountStatus(){await loadMexcPositions();}
 async function setCloudScanning(enabled){
- if(!getAppToken()){ $('scanControlStatus').textContent='Önce bulut erişim anahtarını kaydet.'; return; }
- const path=enabled?'/api/scanning/start':'/api/scanning/stop';
- $('scanControlStatus').textContent=enabled?'Tarama başlatılıyor…':'Yeni taramalar durduruluyor…';
- try{
-  const r=await fetch(cloudApi(path),{method:'POST',headers:{'X-XTRA-Token':getAppToken()}});
-  const j=await r.json(); if(!r.ok||!j.ok)throw Error(j.error||'Kontrol isteği başarısız');
-  $('scanControlStatus').textContent=j.scanning_enabled?'Tarama açık. Sunucu durumu yenileniyor…':'Tarama durduruldu. Açık pozisyonlar ve TP/SL emirleri etkilenmedi.';
-  await loadCloudScanner();
- }catch(e){$('scanControlStatus').textContent='Tarama kontrolü başarısız: '+e.message;}
+ localScanningEnabled=!!enabled;localStorage.setItem('xtraLocalScanning',localScanningEnabled?'1':'0');
+ $('scanControlStatus').textContent=localScanningEnabled?'Telefon taraması açıldı. İlk veri alınıyor…':'Telefon taraması durduruldu.';
+ await loadCloudScanner();
+ if(localScanningEnabled)scan();
 }
 
 // Signal lifecycle tracker: local-only, read-only; never submits exchange orders.
@@ -681,31 +687,22 @@ function renderSignalTracker(){
 }
 
 async function loadCloudScanner(){
- try{
-  const r=await fetch(cloudApi('/api/signals'),{cache:'no-store'});
-  if(!r.ok)throw Error('HTTP '+r.status);
-  const j=await r.json(),mx=j.exchanges?.mexc||{},bn=j.exchanges?.binance||{};
-  await loadDurableSignalTracker();
-  const total=(mx.scanned||0)+(bn.scanned||0),contracts=(mx.contracts_total||mx.scanned||0)+(bn.contracts_total||bn.scanned||0),failed=(mx.failed||0)+(bn.failed||0),signals=(mx.signals||((mx.longs||[]).length+(mx.shorts||[]).length))+(bn.signals||((bn.longs||[]).length+(bn.shorts||[]).length));
-  $('cloudState').textContent='● BAĞLI';$('cloudState').style.color='var(--green)';
-  const scanEnabled=j.scanning_enabled!==false, scanRunning=!!j.scanning;const botBadge=$('botStateBadge');if(botBadge)botBadge.textContent=scanEnabled&&scanRunning?'● AKTİF':(scanEnabled?'● HAZIR':'● DURDU');
-  $('scanControlStatus').textContent=!scanEnabled?'Tarama durduruldu. Sunucu kontrolü bağlı. Açık pozisyonlar etkilenmez.':(scanRunning?'Tarama açık ve sunucuda çalışıyor.':'Tarama açık. Sunucu bağlı; sonraki tarama bekleniyor.');
-  $('scanPauseBtn').disabled=!scanEnabled;
-  $('scanResumeBtn').disabled=scanEnabled;
-  $('cloudSummary').textContent='Son tarama: '+(j.last_scan?new Date(j.last_scan).toLocaleTimeString('tr-TR'):'hazırlanıyor')+' · MEXC '+(mx.scanned||0)+' · Binance '+(bn.scanned||0)+' · Başarılı '+total+'/'+contracts+' · Hata '+failed+' · Sinyal '+signals;
-  const progress=j.scan_progress||{};
-  const inFlight=(j.scanning&&progress.total>0)?progress.done:0;
-  $('nScan').textContent=String(total+inFlight);
-  const top=[...(mx.longs||[]).slice(0,2),...(mx.shorts||[]).slice(0,2),...(bn.longs||[]).slice(0,1),...(bn.shorts||[]).slice(0,1)].sort((a,b)=>b.score-a.score).slice(0,6);
-  const scanStatus=(j.scanning&&progress.exchange)?(progress.total>0?progress.exchange+' taranıyor: '+progress.done+'/'+progress.total+' · Hata '+progress.failed+' · ':progress.exchange+' piyasa listesi alınıyor · '):'';
-  const leaderText=top.length?'Öne çıkanlar: '+top.map(x=>x.symbol+' '+x.side+' ('+x.score+'/100)').join(' · '):(j.last_error?'Veri uyarısı: '+j.last_error:(j.scanning?'Sinyaller hesaplanıyor…':'Bir sonraki tarama bekleniyor…'));
-  $('cloudLeaders').textContent=scanStatus+leaderText;
- }catch(e){$('cloudState').textContent='BAĞLANTI BEKLİYOR';$('cloudState').style.color='var(--gold)';$('cloudSummary').textContent='Bulut tarayıcıya erişilemedi: '+e.message;}
+ const bn=data.binance||[],mx=data.mexc||[];
+ const total=bn.length+mx.length,longs=[...bn,...mx].filter(x=>x.side==='LONG'),shorts=[...bn,...mx].filter(x=>x.side==='SHORT');
+ const botBadge=$('botStateBadge');if(botBadge)botBadge.textContent=localScanningEnabled?'● TELEFONDA AKTİF':'● DURDU';
+ $('cloudState').textContent=localScanningEnabled?'● YEREL MOD':'● DURDU';$('cloudState').style.color=localScanningEnabled?'var(--green)':'var(--gold)';
+ $('scanPauseBtn').disabled=!localScanningEnabled;$('scanResumeBtn').disabled=localScanningEnabled;
+ $('scanControlStatus').textContent=localScanningEnabled?'Tarama uygulama açıkken 90 saniyede bir yapılır. Uygulamayı kapatırsan tarama durur.':'Yerel tarama durduruldu.';
+ $('cloudSummary').textContent='Telefon taraması · Binance '+bn.length+' parite · MEXC '+mx.length+' parite · LONG '+longs.length+' · SHORT '+shorts.length+' · Toplam '+total;
+ const top=[...longs,...shorts].sort((a,b)=>b.score-a.score).slice(0,6);
+ $('cloudLeaders').textContent=top.length?'Öne çıkanlar: '+top.map(x=>x.exchange.toUpperCase()+' '+x.symbol+' '+x.side+' ('+x.score+'/100)').join(' · '):'İlk tarama veya uygun LONG/SHORT sinyali bekleniyor.';
+ $('nScan').textContent=String(total);
 }
+
 renderPaper();populateCoins();
 loadCloudScanner();setInterval(loadCloudScanner,30000);
 if(getAppToken())loadMexcPositions();setInterval(()=>{if(document.visibilityState==='visible'&&getAppToken())loadMexcPositions();},60000);
-scan();setInterval(scan,90000);
+if(localScanningEnabled)scan();setInterval(()=>{if(localScanningEnabled&&document.visibilityState==='visible')scan()},90000);
 
 async function runHistoricalBacktest(){
  const token=getAppToken();
