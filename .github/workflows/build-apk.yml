@@ -399,6 +399,26 @@ jobs:
           fi
       - name: Build APK
         run: gradle :app:assembleDebug --stacktrace
+      - name: Validate dashboard JavaScript and safety invariants
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, subprocess, sys
+          html=Path("xtra-pro/index.html").read_text(encoding="utf-8")
+          scripts=re.findall(r"<script\\b[^>]*>([\\s\\S]*?)</script>",html,re.I)
+          if not scripts: raise SystemExit("No inline JavaScript found")
+          for i,script in enumerate(scripts):
+              p=Path(f"/tmp/xtra-inline-{i}.js")
+              p.write_text(script,encoding="utf-8")
+              subprocess.run(["node","--check",str(p)],check=True)
+          required=["function openMexcTrade()","function mexcTradePayload()","function copyMexcContract()","function copyMexcPlan()","id=\"trade-category\"","id=\"settings-category\"","id=\"signals-category\""]
+          missing=[x for x in required if x not in html]
+          if missing: raise SystemExit("Missing required dashboard controls: "+", ".join(missing))
+          forbidden=["createOrder(","placeOrder(","submitOrder(","futuresOrder("]
+          found=[x for x in forbidden if x in html]
+          if found: raise SystemExit("Real-order API call found in dashboard: "+", ".join(found))
+          print(f"Validated {len(scripts)} inline script block(s), required dashboard controls, and no direct order API calls.")
+          PY
       - name: Sign APK with the persistent key
         run: |
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
