@@ -416,7 +416,31 @@ const $=id=>document.getElementById(id);let mode='all',exchangeMode='all',data={
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:6});const pct=n=>(n>=0?'+':'')+n.toFixed(2)+'%';
 let nativeMarketSeq=0;const nativeMarketPending=new Map();
 window.onNativeMarketData=function(id,body,error){const p=nativeMarketPending.get(String(id));if(!p)return;nativeMarketPending.delete(String(id));if(error){p.reject(Error(error));return}try{p.resolve(JSON.parse(body))}catch(e){p.reject(e)}};
-async function get(url){const u=new URL(url,location.href);if(u.pathname.startsWith('/api/market/')&&localStorage.getItem('xtraLocalMode')!=='0'){if(!window.XtraNotifications||typeof window.XtraNotifications.fetchMarket!=='function')throw Error('Android piyasa veri bağlantısı bulunamadı. Bu APK köprüsü başlatılmamış.');const exchange=(u.searchParams.get('exchange')||'').toLowerCase(),kind=u.pathname.endsWith('/tickers')?'tickers':u.pathname.endsWith('/klines')?'klines':'';if(!['binance','mexc'].includes(exchange)||!kind)throw Error('Geçersiz piyasa isteği');const id=String(++nativeMarketSeq);return new Promise((resolve,reject)=>{nativeMarketPending.set(id,{resolve,reject});try{window.XtraNotifications.fetchMarket(id,exchange,kind,u.searchParams.get('symbol')||'',u.searchParams.get('interval')||'15m')}catch(e){nativeMarketPending.delete(id);reject(Error('Android veri isteği başlatılamadı: '+e.message))}setTimeout(()=>{const p=nativeMarketPending.get(id);if(p){nativeMarketPending.delete(id);p.reject(Error(exchange.toUpperCase()+' '+kind+' isteği 15 saniyede yanıt vermedi'))}},15000)})}let r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
+async function get(url){
+ const u=new URL(url,location.href);
+ if(u.pathname.startsWith('/api/market/')&&localStorage.getItem('xtraLocalMode')!=='0'){
+  const exchange=(u.searchParams.get('exchange')||'').toLowerCase(),kind=u.pathname.endsWith('/tickers')?'tickers':u.pathname.endsWith('/klines')?'klines':'';
+  if(!['binance','mexc'].includes(exchange)||!kind)throw Error('Geçersiz piyasa isteği');
+  const sym=u.searchParams.get('symbol')||'',iv=u.searchParams.get('interval')||'15m';
+  const direct=async()=>{
+   let endpoint;
+   if(kind==='tickers')endpoint=exchange==='binance'?'https://fapi.binance.com/fapi/v1/ticker/24hr':'https://contract.mexc.com/api/v1/contract/ticker';
+   else if(exchange==='binance')endpoint='https://fapi.binance.com/fapi/v1/klines?symbol='+encodeURIComponent(sym)+'&interval='+encodeURIComponent(iv)+'&limit=100';
+   else endpoint='https://contract.mexc.com/api/v1/contract/kline/'+encodeURIComponent(sym)+'?interval='+(iv==='15m'?'Min15':encodeURIComponent(iv));
+   const response=await fetch(endpoint,{cache:'no-store'});if(!response.ok)throw Error(exchange.toUpperCase()+' HTTP '+response.status);return response.json();
+  };
+  if(!window.XtraNotifications||typeof window.XtraNotifications.fetchMarket!=='function')return direct();
+  const id=String(++nativeMarketSeq);
+  try{return await new Promise((resolve,reject)=>{
+   nativeMarketPending.set(id,{resolve,reject});
+   try{window.XtraNotifications.fetchMarket(id,exchange,kind,sym,iv)}catch(e){nativeMarketPending.delete(id);reject(Error('Android köprüsü: '+e.message))}
+   setTimeout(()=>{const p=nativeMarketPending.get(id);if(p){nativeMarketPending.delete(id);p.reject(Error('Android köprüsü zaman aşımı'))}},15000);
+  })}catch(nativeError){
+   try{return await direct()}catch(directError){throw Error(exchange.toUpperCase()+' veri alınamadı. Android: '+nativeError.message+'; doğrudan bağlantı: '+directError.message)}
+  }
+ }
+ const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json();
+}
 let localScanningEnabled=localStorage.getItem('xtraLocalScanning')!=='0';
 let localSignalSnapshotReady=false;
 function notifyLocalSignals(){
