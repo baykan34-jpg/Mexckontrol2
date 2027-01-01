@@ -387,18 +387,20 @@ jobs:
           print(f"Android versionCode: {current} -> {next_code}")
           # Deliberately do not change applicationId/package name or signing identity.
           PY
-      - name: Restore stable Android debug signing key
+      - name: Restore stable Android signing key
         env:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
-            mkdir -p "$HOME/.android"
-            printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
-            chmod 600 "$HOME/.android/debug.keystore"
-            echo "Stable Android signing key restored."
-          else
-            echo "::warning::ANDROID_DEBUG_KEYSTORE_BASE64 is not configured; this build will use a temporary key and may not update an installed APK."
+          set -euo pipefail
+          if [ -z "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Stable signing key is missing. Refusing to publish an APK that cannot update the installed app."
+            exit 1
           fi
+          mkdir -p "$HOME/.android"
+          printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
+          echo "Stable Android signing key restored and alias verified."
       - name: Build APK
         run: gradle :app:assembleDebug --stacktrace
       - name: Validate dashboard JavaScript and safety invariants
