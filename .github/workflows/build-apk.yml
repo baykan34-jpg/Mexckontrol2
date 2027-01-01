@@ -291,8 +291,8 @@ jobs:
             android:description="@string/xtra_accessibility_description"
             android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows" />''')
           strings=root/"res"/"values"/"strings.xml"
-          s=strings.read_text() if strings.exists() else "<resources>\\n</resources>\\n"
-          if "xtra_accessibility_description" not in s:s=s.replace("</resources>",'<string name="xtra_accessibility_description">XTRA seçtiğiniz MEXC sözleşmesini bulmak için ekran metinlerini kullanır. Emir açmaz veya onaylamaz.</string>\\n</resources>')
+          s=strings.read_text() if strings.exists() else "<resources>\n</resources>\n"
+          if "xtra_accessibility_description" not in s:s=s.replace("</resources>",'<string name="xtra_accessibility_description">XTRA seçtiğiniz MEXC sözleşmesini bulmak için ekran metinlerini kullanır. Emir açmaz veya onaylamaz.</string>\n</resources>')
           strings.write_text(s)
           mf=root/"AndroidManifest.xml";tree=ET.parse(mf);app=tree.getroot().find("application");ns="{http://schemas.android.com/apk/res/android}"
           if not any(x.get(ns+"name")==".XtraMexcAccessibilityService" for x in app.findall("service")):
