@@ -469,8 +469,10 @@ jobs:
           if (a < 0 || b < 0 || c < 0) throw new Error('Dashboard script not found');
           const script = html.slice(b + 1, c);
           function extract(name, nextName) {
-            const start = script.indexOf('function ' + name + '(');
-            const end = script.indexOf('function ' + nextName + '(', start + 1);
+            let start = script.indexOf('function ' + name + '(');
+            if (start >= 6 && script.slice(start - 6, start) === 'async ') start -= 6;
+            let end = script.indexOf('function ' + nextName + '(', start + 1);
+            if (end >= 6 && script.slice(end - 6, end) === 'async ') end -= 6;
             if (start < 0 || end < 0) throw new Error('Missing signal function: ' + name);
             return script.slice(start, end);
           }
