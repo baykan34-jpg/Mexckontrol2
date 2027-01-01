@@ -8,6 +8,7 @@ on:
       - "docker-compose.vps.yml"
       - "Caddyfile"
       - ".env.vps.example"
+      - "xtra-pro/index.html"
       - ".github/workflows/vps-worker-check.yml"
   workflow_dispatch:
 
