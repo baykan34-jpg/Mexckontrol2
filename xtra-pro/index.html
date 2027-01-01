@@ -723,7 +723,7 @@ async function loadCloudScanner(){
  const bn=data.binance||[],mx=data.mexc||[];
  const total=bn.length+mx.length,longs=[...bn,...mx].filter(x=>x.side==='LONG'),shorts=[...bn,...mx].filter(x=>x.side==='SHORT');
  const botBadge=$('botStateBadge');if(botBadge)botBadge.textContent=localScanningEnabled?'● TELEFONDA AKTİF':'● DURDU';
- $('cloudState').textContent=localScanningEnabled?'● YEREL MOD':'● DURDU';$('cloudState').style.color=localScanningEnabled?'var(--green)':'var(--gold)';
+ if(!localScanningEnabled){$('cloudState').textContent='● DURDU';$('cloudState').style.color='var(--gold)';}
  $('scanPauseBtn').disabled=!localScanningEnabled;$('scanResumeBtn').disabled=localScanningEnabled;
  $('scanControlStatus').textContent=localScanningEnabled?'Tarama uygulama açıkken 90 saniyede bir yapılır. Uygulamayı kapatırsan tarama durur.':'Yerel tarama durduruldu.';
  $('cloudSummary').textContent='Telefon taraması · Binance '+bn.length+' parite · MEXC '+mx.length+' parite · LONG '+longs.length+' · SHORT '+shorts.length+' · Toplam '+total;
