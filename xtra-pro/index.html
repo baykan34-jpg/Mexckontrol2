@@ -442,6 +442,9 @@ async function get(url){
  const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json();
 }
 let localScanningEnabled=localStorage.getItem('xtraLocalScanning')!=='0';
+// Visible diagnostics: surface JavaScript startup failures in the local-scanner panel instead of leaving "Cihaz hazırlanıyor..." forever.
+window.addEventListener('error',function(e){const el=document.getElementById('cloudState');if(el)el.textContent='JS HATASI: '+String(e.message||'başlatma hatası').slice(0,110);});
+window.addEventListener('unhandledrejection',function(e){const el=document.getElementById('cloudState');if(el)el.textContent='İŞLEM HATASI: '+String(e.reason&&e.reason.message||e.reason||'bilinmeyen hata').slice(0,110);});
 let localSignalSnapshotReady=false;
 function notifyLocalSignals(){
  const current={};
@@ -732,10 +735,13 @@ async function loadCloudScanner(){
  $('nScan').textContent=String(total);
 }
 
-renderPaper();populateCoins();
-loadCloudScanner();setInterval(loadCloudScanner,30000);
+// Keep scanner startup independent from portfolio rendering and optional cloud account setup.
+try{loadCloudScanner();}catch(e){$('cloudState').textContent='Başlatma hatası: '+String(e.message||e).slice(0,110);}
+setInterval(()=>{try{loadCloudScanner();}catch(e){$('cloudState').textContent='Durum hatası: '+String(e.message||e).slice(0,110);}},30000);
+if(localScanningEnabled){try{scan();}catch(e){$('updated').textContent='Tarama başlatılamadı: '+String(e.message||e);}}
+setInterval(()=>{if(localScanningEnabled&&document.visibilityState==='visible')scan()},90000);
+try{renderPaper();populateCoins();}catch(e){console.error('XTRA portfolio init',e);}
 if(getAppToken())loadMexcPositions();setInterval(()=>{if(document.visibilityState==='visible'&&getAppToken())loadMexcPositions();},60000);
-if(localScanningEnabled)scan();setInterval(()=>{if(localScanningEnabled&&document.visibilityState==='visible')scan()},90000);
 
 async function runHistoricalBacktest(){
  const token=getAppToken();
