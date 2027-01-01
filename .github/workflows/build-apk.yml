@@ -1,37 +1,551 @@
-
-name: Build MEXC APK
+name: Build XTRA TRADE PRO APK
+# XTRA v407 exchange-context correction
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, xtra-trade-pro, xtra-auto-execution-safety]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
-      - name: Extract project ZIP
+      - name: Extract base Android project
         run: unzip -o MEXC_KONTROL_V3_Kaynak.zip -d .
+      - name: Inspect Android app sources
+        run: |
+          find app/src/main -type f | sort
+          echo '--- Android source snippets ---'
+          grep -R -n -E 'WebView|loadUrl|package ' app/src/main --include='*.java' --include='*.kt' | head -100 || true
+      - name: Inspect Android navigation integration points
+        run: |
+          echo '--- MANIFEST ---'
+          cat app/src/main/AndroidManifest.xml
+          echo '--- MAIN ACTIVITY ---'
+          find app/src/main/java -name 'MainActivity.java' -o -name '*.java' | while read f; do
+            if grep -q 'WebView' "$f"; then echo "FILE: $f"; sed -n '1,240p' "$f"; fi
+          done
+          echo '--- GRADLE ---'
+          cat app/build.gradle
+      - name: Apply XTRA TRADE PRO dashboard
+        run: |
+          mkdir -p app/src/main/assets
+          sed -i "s/v375/v${GITHUB_RUN_NUMBER}/g" xtra-pro/index.html
+          cp xtra-pro/index.html app/src/main/assets/index.html
+      - name: Add native Android notifications and background emergency monitor
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import os
+          import xml.etree.ElementTree as ET
 
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          manifest = Path("app/src/main/AndroidManifest.xml")
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          ns = "{http://schemas.android.com/apk/res/android}"
+          for permission in ["android.permission.INTERNET", "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED"]:
+              if not any(e.tag == "uses-permission" and e.get(ns+"name") == permission for e in root):
+                  p = ET.Element("uses-permission"); p.set(ns+"name", permission); root.insert(0,p)
+          queries = root.find("queries")
+          if queries is None:
+              queries = ET.Element("queries")
+              app_index = list(root).index(root.find("application"))
+              root.insert(app_index, queries)
+          launcher_query = ET.SubElement(queries, "intent")
+          launcher_action = ET.SubElement(launcher_query, "action"); launcher_action.set(ns+"name", "android.intent.action.MAIN")
+          launcher_category = ET.SubElement(launcher_query, "category"); launcher_category.set(ns+"name", "android.intent.category.LAUNCHER")
+          app = root.find("application")
+          if app is None: raise SystemExit("Manifest application missing")
+          app.set(ns+"label", "XTRA TRADE PRO " + os.environ.get("GITHUB_RUN_NUMBER", "BUILD"))
+          for activity in app.findall("activity"):
+              filters = activity.findall("intent-filter")
+              if any(any(a.get(ns+"name") == "android.intent.action.MAIN" for a in flt.findall("action")) and any(c.get(ns+"name") == "android.intent.category.LAUNCHER" for c in flt.findall("category")) for flt in filters):
+                  activity.set(ns+"label", "XTRA TRADE PRO " + os.environ.get("GITHUB_RUN_NUMBER", "BUILD"))
+          java_files = list(Path("app/src/main/java").rglob("*.java"))
+          target = next((p for p in java_files if "WebView" in p.read_text(encoding="utf-8")), None)
+          if target is None: raise SystemExit("WebView Activity not found")
+          src = target.read_text(encoding="utf-8")
+          package = ".".join(target.relative_to(Path("app/src/main/java")).parts[:-1])
+          view = "webView"
+          activity_class = target.stem
+          assign_marker = view + " = new WebView(this);"
+          if assign_marker not in src: raise SystemExit("Could not locate WebView initialization")
+          insert_at = src.index(assign_marker) + len(assign_marker)
+          if "openXtraSignalFromIntent" not in src:
+            method = """
+            private void openXtraSignalFromIntent(android.content.Intent intent) {
+                if (intent == null || !intent.hasExtra("xtra_signal_symbol")) return;
+                final String exchange = intent.getStringExtra("xtra_signal_exchange");
+                final String symbol = intent.getStringExtra("xtra_signal_symbol");
+                final String side = intent.getStringExtra("xtra_signal_side");
+                final String js = "if(window.openNotificationSignal){window.openNotificationSignal(" + org.json.JSONObject.quote(exchange == null ? "mexc" : exchange) + "," + org.json.JSONObject.quote(symbol == null ? "" : symbol) + "," + org.json.JSONObject.quote(side == null ? "" : side) + ");}";
+                WEBVIEW.postDelayed(() -> WEBVIEW.evaluateJavascript(js, null), 1200);
+            }
+            @Override protected void onNewIntent(android.content.Intent intent) {
+                super.onNewIntent(intent); setIntent(intent); openXtraSignalFromIntent(intent);
+            }
+            """
+            method = method.replace("WEBVIEW", view)
+            src = src[:src.rfind("}")] + method + chr(10) + src[src.rfind("}"):]
+            load_marker = view + '.loadUrl("file:///android_asset/index.html");'
+            if load_marker in src:
+              pos = src.index(load_marker) + len(load_marker)
+              src = src[:pos] + chr(10) + "        openXtraSignalFromIntent(getIntent());" + src[pos:]
+            target.write_text(src, encoding="utf-8")
+          if 'addJavascriptInterface(new XtraNotifications(this, webView), "XtraNotifications")' not in src:
+            block = chr(10) + "        " + view + ".getSettings().setJavaScriptEnabled(true);" + chr(10) + "        " + view + ".getSettings().setDomStorageEnabled(true);" + chr(10) + "        " + view + ".getSettings().setAllowFileAccess(true);" + chr(10) + "        " + view + ".getSettings().setAllowContentAccess(true);" + chr(10) + "        " + view + '.addJavascriptInterface(new XtraNotifications(this, ' + view + '), "XtraNotifications");' + chr(10) + "        XtraEmergencyScheduler.schedule(this);" + chr(10)
+            src = src[:insert_at] + block + src[insert_at:]
+            target.write_text(src, encoding="utf-8")
+          if ".addJavascriptInterface(" not in src:
+              block = chr(10) + "        " + view + ".getSettings().setJavaScriptEnabled(true);" + chr(10) + "        " + view + ".getSettings().setDomStorageEnabled(true);" + chr(10) + "        " + view + ".getSettings().setAllowFileAccess(true);" + chr(10) + "        " + view + ".getSettings().setAllowContentAccess(true);" + chr(10) + "        " + view + '.addJavascriptInterface(new XtraNotifications(this), "XtraNotifications");' + chr(10) + "        XtraEmergencyScheduler.schedule(this);" + chr(10)
+              src = src[:m.end()] + block + src[m.end():]
+              target.write_text(src, encoding="utf-8")
+          if src.count('addJavascriptInterface(new XtraNotifications(this, webView), "XtraNotifications")') != 1:
+              raise SystemExit("XtraNotifications piyasa köprüsü tam olarak bir kez bağlanmalı")
+          if src.index('addJavascriptInterface(new XtraNotifications(this, webView), "XtraNotifications")') > src.index('webView.loadUrl("file:///android_asset/index.html")'):
+              raise SystemExit("Android piyasa köprüsü sayfa yüklenmeden önce bağlanmalı")
+          if "setJavaScriptEnabled(true)" not in src or "setDomStorageEnabled(true)" not in src:
+              raise SystemExit("WebView JavaScript/DOM ayarları eksik")
+          base = Path("app/src/main/java") / Path(*package.split("."))
+          base.mkdir(parents=True, exist_ok=True)
+          (base/"XtraNotifications.java").write_text('''package PACKAGE;
+          import android.app.Activity;
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.content.SharedPreferences;
+          import android.os.Build;
+          import android.webkit.JavascriptInterface;
+          public class XtraNotifications {
+            private final Activity activity; private final android.webkit.WebView webView;
+            public XtraNotifications(Activity a,android.webkit.WebView w){activity=a;webView=w;ensureChannel(a);}
+            static void ensureChannel(Context c){if(Build.VERSION.SDK_INT>=26){NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);nm.createNotificationChannel(new NotificationChannel("xtra_emergency","XTRA acil durumlar",NotificationManager.IMPORTANCE_HIGH));}}
+            @JavascriptInterface public void requestPermission(){activity.runOnUiThread(()->{if(Build.VERSION.SDK_INT>=33 && activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)activity.requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},9017);});}
+            @JavascriptInterface public boolean hasPermission(){return Build.VERSION.SDK_INT<33 || activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS")==android.content.pm.PackageManager.PERMISSION_GRANTED;}
+            @JavascriptInterface public void setCloudToken(String token){activity.getSharedPreferences("xtra_native",0).edit().putString("token",token==null?"":token).apply();}
+            @JavascriptInterface public void notifyNow(String title,String body,int id){activity.runOnUiThread(()->XtraEmergencyReceiver.show(activity,title,body,id));}
+            @JavascriptInterface public void openUpdate(){activity.runOnUiThread(()->{try{Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/baykan34-jpg/Mexckontrol2/releases/latest/download/app-debug.apk"));i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);activity.startActivity(i);}catch(Exception e){android.widget.Toast.makeText(activity,"Güncelleme bağlantısı açılamadı.",android.widget.Toast.LENGTH_LONG).show();}});}
+             @JavascriptInterface public void copyContract(String contract){activity.runOnUiThread(()->{try{String clean=contract==null?"":contract.trim().toUpperCase();if(!clean.matches("[A-Z0-9]{2,20}_USDT"))throw new IllegalArgumentException("Geçersiz MEXC sözleşmesi");android.content.ClipboardManager cm=(android.content.ClipboardManager)activity.getSystemService(Context.CLIPBOARD_SERVICE);cm.setPrimaryClip(android.content.ClipData.newPlainText("MEXC sözleşmesi",clean));android.widget.Toast.makeText(activity,clean+" kopyalandı.",android.widget.Toast.LENGTH_SHORT).show();}catch(Exception e){android.widget.Toast.makeText(activity,"Kopyalanamadı: "+e.getMessage(),android.widget.Toast.LENGTH_LONG).show();}});}
+             @JavascriptInterface public void copyTradePlan(String contract,String side,String entry,String stop,String target,String leverage){activity.runOnUiThread(()->{try{String clean=contract==null?"":contract.trim().toUpperCase();if(!clean.matches("[A-Z0-9]{2,20}_USDT"))throw new IllegalArgumentException("Geçersiz MEXC sözleşmesi");String dir="SHORT".equalsIgnoreCase(side)?"SHORT":"LONG";String plan="XTRA TRADE PRO · MEXC FUTURES\\n"+clean+" · "+dir+"\\nGiriş: "+entry+" USDT\\nStop-loss: "+stop+" USDT\\nTake-profit: "+target+" USDT\\nKaldıraç önerisi: "+leverage+"x\\nEmri yalnızca MEXC içinde manuel onayla.";android.content.ClipboardManager cm=(android.content.ClipboardManager)activity.getSystemService(Context.CLIPBOARD_SERVICE);cm.setPrimaryClip(android.content.ClipData.newPlainText("XTRA MEXC işlem planı",plan));android.widget.Toast.makeText(activity,"İşlem planı panoya kopyalandı.",android.widget.Toast.LENGTH_SHORT).show();}catch(Exception e){android.widget.Toast.makeText(activity,"Plan kopyalanamadı: "+e.getMessage(),android.widget.Toast.LENGTH_LONG).show();}});}
+             @JavascriptInterface public void openMexcApp(){activity.runOnUiThread(()->{try{android.content.Intent q=new android.content.Intent(android.content.Intent.ACTION_MAIN);q.addCategory(android.content.Intent.CATEGORY_LAUNCHER);android.content.pm.ResolveInfo hit=null;for(android.content.pm.ResolveInfo r:activity.getPackageManager().queryIntentActivities(q,0)){CharSequence l=r.loadLabel(activity.getPackageManager());if(l!=null&&l.toString().toLowerCase(java.util.Locale.ROOT).contains("mexc")){hit=r;break;}}if(hit==null)throw new IllegalStateException("MEXC uygulaması bulunamadı");android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_MAIN);i.addCategory(android.content.Intent.CATEGORY_LAUNCHER);i.setComponent(new android.content.ComponentName(hit.activityInfo.packageName,hit.activityInfo.name));i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);activity.startActivity(i);}catch(Exception e){android.widget.Toast.makeText(activity,"MEXC açılamadı: "+e.getMessage(),android.widget.Toast.LENGTH_LONG).show();}});}
+             @JavascriptInterface public void openMexcContract(String contract,String side,String entry,String stop,String target,String leverage){activity.runOnUiThread(()->{try{String clean=contract==null?"":contract.trim().toUpperCase();if(!clean.matches("[A-Z0-9]{2,20}_USDT"))throw new IllegalArgumentException("Geçersiz MEXC sözleşmesi");activity.getSharedPreferences("xtra_native",0).edit().putString("mexc_target_contract",clean).putLong("mexc_target_time",System.currentTimeMillis()).putInt("mexc_nav_stage",0).putString("mexc_nav_status","PENDING").apply();android.content.Intent main=new android.content.Intent(android.content.Intent.ACTION_MAIN);main.addCategory(android.content.Intent.CATEGORY_LAUNCHER);android.content.pm.ResolveInfo match=null;for(android.content.pm.ResolveInfo ri:activity.getPackageManager().queryIntentActivities(main,0)){CharSequence label=ri.loadLabel(activity.getPackageManager());if(label!=null&&label.toString().toLowerCase(java.util.Locale.ROOT).contains("mexc")){match=ri;break;}}if(match==null)throw new IllegalStateException("MEXC uygulaması bulunamadı");android.content.Intent launch=new android.content.Intent(android.content.Intent.ACTION_MAIN);launch.addCategory(android.content.Intent.CATEGORY_LAUNCHER);launch.setComponent(new android.content.ComponentName(match.activityInfo.packageName,match.activityInfo.name));launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);activity.startActivity(launch);android.widget.Toast.makeText(activity,clean+" seçimi MEXC Futures ekranına aktarılıyor. Emir otomatik gönderilmez.",android.widget.Toast.LENGTH_LONG).show();}catch(Exception e){android.widget.Toast.makeText(activity,"MEXC sözleşmesi açılamadı: "+e.getMessage(),android.widget.Toast.LENGTH_LONG).show();}});}
+             @JavascriptInterface public void fetchMarket(String requestId,String exchange,String kind,String symbol,String interval){
+               if(requestId==null||!requestId.matches("[0-9]{1,12}")||exchange==null||kind==null)return;
+               final String ex=exchange.toLowerCase(java.util.Locale.ROOT), type=kind.toLowerCase(java.util.Locale.ROOT);
+               final String sym=symbol==null?"":symbol.toUpperCase(java.util.Locale.ROOT), iv=interval==null?"15m":interval;
+               if(!ex.equals("binance")&&!ex.equals("mexc"))return;
+               if(!type.equals("tickers")&&!type.equals("klines"))return;
+               if(type.equals("klines")&&!sym.matches("[A-Z0-9]{2,30}(_USDT)?"))return;
+               new Thread(()->{String body="";String error="";java.net.HttpURLConnection conn=null;
+                 try{
+                   String endpoint;
+                   if(type.equals("tickers")) endpoint=ex.equals("binance")?"https://fapi.binance.com/fapi/v1/ticker/24hr":"https://contract.mexc.com/api/v1/contract/ticker";
+                   else if(ex.equals("binance")){
+                     if(!iv.matches("(1m|5m|15m|30m|1h|4h|1d)"))throw new IllegalArgumentException("Geçersiz Binance aralığı");
+                     endpoint="https://fapi.binance.com/fapi/v1/klines?symbol="+java.net.URLEncoder.encode(sym,"UTF-8")+"&interval="+iv+"&limit=100";
+                   }else{
+                     String mi=iv.equals("15m")?"Min15":iv;
+                     if(!mi.matches("(Min1|Min5|Min15|Min30|Min60|Hour4|Day1)"))throw new IllegalArgumentException("Geçersiz MEXC aralığı");
+                     endpoint="https://contract.mexc.com/api/v1/contract/kline/"+java.net.URLEncoder.encode(sym,"UTF-8")+"?interval="+mi;
+                   }
+                   conn=(java.net.HttpURLConnection)new java.net.URL(endpoint).openConnection();conn.setRequestMethod("GET");conn.setConnectTimeout(8000);conn.setReadTimeout(12000);conn.setRequestProperty("Accept","application/json");conn.setRequestProperty("User-Agent","XTRA-TRADE-PRO-Android");
+                   int status=conn.getResponseCode();java.io.InputStream in=status>=200&&status<300?conn.getInputStream():conn.getErrorStream();
+                   if(in==null)throw new java.io.IOException("HTTP "+status);
+                   java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>8*1024*1024)throw new java.io.IOException("Yanıt çok büyük");out.write(buf,0,n);}in.close();body=out.toString("UTF-8");if(status<200||status>=300)throw new java.io.IOException("HTTP "+status);
+                 }catch(Exception e){error=e.getMessage()==null?"Borsa bağlantı hatası":e.getMessage();}finally{if(conn!=null)conn.disconnect();}
+                 final String result=body, failure=error;
+                 activity.runOnUiThread(()->{String js="window.onNativeMarketData&&window.onNativeMarketData("+org.json.JSONObject.quote(requestId)+","+org.json.JSONObject.quote(result)+","+org.json.JSONObject.quote(failure.isEmpty()?null:failure)+")";webView.evaluateJavascript(js,null);});
+               }).start();
+             }
+          }
+          '''.replace("PACKAGE",package),encoding="utf-8")
+          (base/"XtraEmergencyScheduler.java").write_text('''package PACKAGE;
+          import android.app.AlarmManager; import android.app.PendingIntent; import android.content.Context; import android.content.Intent; import android.os.Build;
+          public class XtraEmergencyScheduler { public static void schedule(Context c){Intent i=new Intent(c,XtraEmergencyReceiver.class);PendingIntent p=PendingIntent.getBroadcast(c,771,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);AlarmManager a=(AlarmManager)c.getSystemService(Context.ALARM_SERVICE);a.setInexactRepeating(AlarmManager.RTC_WAKEUP,System.currentTimeMillis()+60000,15*60*1000,p);} }
+          '''.replace("PACKAGE",package),encoding="utf-8")
+          (base/"XtraEmergencyReceiver.java").write_text('''package PACKAGE;
+          import android.content.BroadcastReceiver; import android.content.Context; import android.content.Intent; import android.app.Notification; import android.app.NotificationManager; import android.app.PendingIntent; import android.os.Build; import android.content.SharedPreferences; import org.json.JSONArray; import org.json.JSONObject; import java.net.HttpURLConnection; import java.net.URL; import java.io.ByteArrayOutputStream; import java.io.InputStream;
+          public class XtraEmergencyReceiver extends BroadcastReceiver {
+            public void onReceive(Context c,Intent i){if(Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())){XtraEmergencyScheduler.schedule(c);return;} final PendingResult pending=goAsync(); new Thread(()->{try{pollSignals(c);poll(c);}finally{pending.finish();}}).start();}
+            static boolean show(Context c,String title,String body,int id){XtraNotifications.ensureChannel(c);if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,"xtra_emergency"):new Notification.Builder(c);b.setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setAutoCancel(true);((NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(id,b.build());return true;}
+            static boolean showSignal(Context c,String title,String body,int id,JSONObject item){XtraNotifications.ensureChannel(c);if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;String exchange=item.optString("exchange","mexc"),symbol=item.optString("symbol",""),side=item.optString("side","");Intent tap=new Intent();tap.setClassName(c,c.getPackageName()+".ACTIVITY");tap.putExtra("xtra_signal_exchange",exchange);tap.putExtra("xtra_signal_symbol",symbol);tap.putExtra("xtra_signal_side",side);tap.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);PendingIntent pi=PendingIntent.getActivity(c,id,tap,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,"xtra_emergency"):new Notification.Builder(c);b.setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(pi).setAutoCancel(true);((NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(id,b.build());return true;}
+            static void poll(Context c){
+              SharedPreferences prefs=c.getSharedPreferences("xtra_native",0);
+              String token=prefs.getString("token","");
+              if(token==null||token.trim().length()<32)return;
+              HttpURLConnection conn=null;
+              try{
+                conn=(HttpURLConnection)new URL("https://xtra-trade-pro-worker-production.up.railway.app/api/emergency/incidents").openConnection();
+                conn.setRequestMethod("GET");conn.setConnectTimeout(10000);conn.setReadTimeout(12000);
+                conn.setRequestProperty("Accept","application/json");conn.setRequestProperty("X-XTRA-Token",token);
+                int code=conn.getResponseCode();
+                if(code!=200)return;
+                InputStream in=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream();
+                byte[] buf=new byte[4096];int n;while((n=in.read(buf))>0){out.write(buf,0,n);if(out.size()>262144)return;}in.close();
+                JSONObject root=new JSONObject(out.toString("UTF-8"));
+                if(!root.optBoolean("ok",false))return;
+                JSONArray incidents=root.optJSONArray("incidents");if(incidents==null)return;
+                SharedPreferences seen=c.getSharedPreferences("xtra_incident_seen",0);
+                for(int x=0;x<incidents.length();x++){
+                  JSONObject item=incidents.optJSONObject(x);if(item==null||!"OPEN".equalsIgnoreCase(item.optString("status")))continue;
+                  String id=item.optString("id","");if(id.length()<8||seen.getBoolean(id,false))continue;
+                  String symbol=item.optString("symbol","Bilinmeyen sözleşme");
+                  String reason=item.optString("reason","TP/SL koruması doğrulanamadı");
+                  String position=item.optString("position_id","");
+                  String body=symbol+" · Pozisyon "+position+" · "+reason;
+                  int notificationId=(id.hashCode()&0x7fffffff);if(notificationId==0)notificationId=7711;
+                  if(show(c,"XTRA TRADE PRO · ACİL DURUM",body,notificationId))seen.edit().putBoolean(id,true).apply();
+                }
+              }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();}
+            }
+            static void pollSignals(Context c){
+              HttpURLConnection conn=null;
+              try{
+                conn=(HttpURLConnection)new URL("https://xtra-trade-pro-worker-production.up.railway.app/api/signals/tracker").openConnection();
+                conn.setRequestMethod("GET");conn.setConnectTimeout(10000);conn.setReadTimeout(12000);conn.setRequestProperty("Accept","application/json");
+                if(conn.getResponseCode()!=200)return;
+                InputStream in=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[4096];int n;
+                while((n=in.read(buf))>0){out.write(buf,0,n);if(out.size()>262144)return;}in.close();
+                JSONObject root=new JSONObject(out.toString("UTF-8"));if(!root.optBoolean("ok",false))return;
+                JSONArray items=root.optJSONArray("items");if(items==null)return;
+                SharedPreferences seen=c.getSharedPreferences("xtra_signal_seen_v2",0);
+                if(items.length()==0)return;
+                boolean baseline=seen.getBoolean("baseline_loaded_v2",false);
+                SharedPreferences.Editor edit=seen.edit();
+                JSONObject best=null;int bestScore=-1;java.util.ArrayList<String> freshIds=new java.util.ArrayList<>();
+                for(int x=0;x<items.length();x++){
+                  JSONObject item=items.optJSONObject(x);if(item==null)continue;
+                  String id=item.optString("id","");String side=item.optString("side","").toUpperCase();
+                  if(id.length()<8||!("LONG".equals(side)||"SHORT".equals(side)))continue;
+                  if(seen.getBoolean(id,false))continue;
+                  freshIds.add(id);
+                  if(baseline){
+                    long first=0;try{first=java.time.Instant.parse(item.optString("first_seen","")).toEpochMilli();}catch(Exception ignored){}
+                    long age=System.currentTimeMillis()-first;
+                    int score=item.optInt("score",0);
+                    if(first>0&&age>=0&&age<=20L*60L*1000L&&score>bestScore){best=item;bestScore=score;}
+                  }
+                }
+                if(!baseline){for(int x=0;x<items.length();x++){JSONObject item=items.optJSONObject(x);if(item!=null){String id=item.optString("id","");if(id.length()>=8)edit.putBoolean(id,true);}}edit.putBoolean("baseline_loaded_v2",true).apply();return;}
+                for(String id:freshIds)edit.putBoolean(id,true);
+                if(best!=null){
+                  String id=best.optString("id","");String symbol=best.optString("symbol","Bilinmeyen parite").replace("_","/");
+                  String side=best.optString("side","").toUpperCase();String body=symbol+" · "+side+" · Güç "+best.optInt("score",0)+"/100";
+                  int notificationId=(id.hashCode()&0x7fffffff);if(notificationId==0)notificationId=7712;
+                  showSignal(c,"XTRA TRADE PRO · YENİ SİNYAL",body,notificationId,best);
+                }
+                edit.putBoolean("baseline_loaded_v2",true).apply();
+              }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();}
+            }
+          }
+          '''.replace("PACKAGE",package).replace('".ACTIVITY"', '"'+activity_class+'"'),encoding="utf-8")
+          receiver=ET.Element("receiver");receiver.set(ns+"name",".XtraEmergencyReceiver");receiver.set(ns+"enabled","true");receiver.set(ns+"exported","false")
+          f=ET.SubElement(receiver,"intent-filter");a=ET.SubElement(f,"action");a.set(ns+"name","android.intent.action.BOOT_COMPLETED")
+          if not any(e.tag=="receiver" and e.get(ns+"name")==".XtraEmergencyReceiver" for e in app):app.append(receiver)
+          tree.write(manifest,encoding="utf-8",xml_declaration=True)
+          print("Native notification bridge and 15-minute background signal and incident notification polling installed.")
+          PY
+      - name: Add opt-in MEXC contract navigation service
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root=Path("app/src/main")
+          java=next((root/"java").rglob("XtraNotifications.java"))
+          package=".".join(java.relative_to(root/"java").parts[:-1])
+          src=java.read_text()
+          start=src.find("@JavascriptInterface public void openMexcContract(")
+          if start<0: raise SystemExit("openMexcContract missing")
+          end=src.find("\n",start)
+          if end<0: raise SystemExit("method end missing")
+          method='''@JavascriptInterface public void openMexcContract(String contract,String side,String entry,String stop,String target,String leverage){
+            activity.runOnUiThread(()->{try{
+              String clean=contract==null?"":contract.trim().toUpperCase(java.util.Locale.ROOT);
+              if(!clean.matches("[A-Z0-9]{2,20}_USDT"))throw new IllegalArgumentException("Geçersiz MEXC sözleşmesi");
+              activity.getSharedPreferences("xtra_native",0).edit().putString("mexc_target_contract",clean).putLong("mexc_target_time",System.currentTimeMillis()).putInt("mexc_nav_stage",0).putString("mexc_nav_status","PENDING").apply();
+              if(!XtraMexcAccessibilityService.isEnabled(activity)){
+                android.content.Intent settings=new android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                settings.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(settings);
+                android.widget.Toast.makeText(activity,"İlk kullanım: XTRA TRADE PRO hizmetini Erişilebilirlik ayarlarından etkinleştir. Sonra uygulamaya dönüp MEXC'yi tekrar aç.",android.widget.Toast.LENGTH_LONG).show();
+                return;
+              }
+              android.content.Intent query=new android.content.Intent(android.content.Intent.ACTION_MAIN);query.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+              android.content.pm.ResolveInfo selected=null;
+              for(android.content.pm.ResolveInfo candidate:activity.getPackageManager().queryIntentActivities(query,0)){
+                CharSequence label=candidate.loadLabel(activity.getPackageManager());
+                String appLabel=label==null?"":label.toString().toLowerCase(java.util.Locale.ROOT);
+                String packageName=candidate.activityInfo.packageName.toLowerCase(java.util.Locale.ROOT);
+                if(appLabel.contains("mexc")||packageName.contains("mexc")){selected=candidate;break;}
+              }
+              if(selected==null)throw new IllegalStateException("Yüklü MEXC uygulaması bulunamadı");
+              android.content.Intent launch=new android.content.Intent(android.content.Intent.ACTION_MAIN);
+              launch.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+              launch.setComponent(new android.content.ComponentName(selected.activityInfo.packageName,selected.activityInfo.name));
+              launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+              activity.startActivity(launch);
+              android.widget.Toast.makeText(activity,"MEXC uygulaması açılıyor. Sözleşme geçişi henüz doğrulanmadı; emir gönderilmez.",android.widget.Toast.LENGTH_LONG).show();
+            }catch(Exception e){android.widget.Toast.makeText(activity,"MEXC açılamadı: "+e.getMessage(),android.widget.Toast.LENGTH_LONG).show();}});
+          }'''
+          src=src[:start]+method+src[end:]
+          java.write_text(src)
+          service='''package PACKAGE;
+          import android.accessibilityservice.AccessibilityService;
+          import android.accessibilityservice.AccessibilityServiceInfo;
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.os.Bundle;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.view.accessibility.AccessibilityNodeInfo;
+          import java.util.Locale;
+          public class XtraMexcAccessibilityService extends AccessibilityService {
+            private long last=0;
+            public static boolean isEnabled(Context c){
+              android.view.accessibility.AccessibilityManager manager=(android.view.accessibility.AccessibilityManager)c.getSystemService(Context.ACCESSIBILITY_SERVICE);
+              if(manager==null)return false;
+              String pkg=c.getPackageName(), cls=XtraMexcAccessibilityService.class.getName();
+              for(AccessibilityServiceInfo info:manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
+                android.content.pm.ResolveInfo r=info.getResolveInfo();
+                if(r!=null&&r.serviceInfo!=null&&pkg.equals(r.serviceInfo.packageName)&&cls.equals(r.serviceInfo.name))return true;
+              } return false;
+            }
+            @Override protected void onServiceConnected(){AccessibilityServiceInfo i=new AccessibilityServiceInfo();i.eventTypes=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED|AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;i.feedbackType=AccessibilityServiceInfo.FEEDBACK_GENERIC;i.flags=AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS|AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;i.notificationTimeout=500;setServiceInfo(i);}
+            @Override public void onAccessibilityEvent(AccessibilityEvent e){
+              if(System.currentTimeMillis()-last<1000||e.getPackageName()==null||!e.getPackageName().toString().toLowerCase(Locale.ROOT).contains("mexc"))return;
+              SharedPreferences p=getSharedPreferences("xtra_native",0);String sym=p.getString("mexc_target_contract","");
+              if(sym.isEmpty()||System.currentTimeMillis()-p.getLong("mexc_target_time",0)>90000)return;
+              AccessibilityNodeInfo root=getRootInActiveWindow();if(root==null)return;
+              int stage=p.getInt("mexc_nav_stage",0); boolean acted=false;
+              if(stage==0){acted=click(root,new String[]{"Futures","Futures Trading","Vadeli İşlemler","Vadeli"});if(acted)p.edit().putInt("mexc_nav_stage",1).apply();}
+              else if(stage==1){acted=click(root,new String[]{"Search contract","Search","Ara","Sözleşme ara"})||focusSearch(root);if(acted)p.edit().putInt("mexc_nav_stage",2).apply();}
+              else if(stage==2){acted=focusSearch(root);if(acted)p.edit().putInt("mexc_nav_stage",3).apply();}
+              else if(stage==3){acted=fillFocused(root,sym);if(acted)p.edit().putInt("mexc_nav_stage",4).apply();}
+              else if(stage==4){acted=click(root,new String[]{sym,sym.replace("_",""),sym.replace("_USDT","/USDT"),sym.replace("_USDT","USDT")});if(acted)p.edit().putInt("mexc_nav_stage",5).putString("mexc_nav_status","VERIFYING").apply();}
+              else if(stage==5){
+                // Seeing the symbol in an accessibility tree is not proof that the
+                // contract chart is selected; search results can contain the same text.
+                // Never report VERIFIED without a reliable selected-chart signal.
+                p.edit().putString("mexc_nav_status","UNCONFIRMED").remove("mexc_target_contract").remove("mexc_target_time").remove("mexc_nav_stage").apply();
+                android.widget.Toast.makeText(this,"Sözleşme seçimi tamamlandı; doğru işlem ekranını MEXC'de kontrol edin.",android.widget.Toast.LENGTH_LONG).show();
+                acted=true;
+              }
+              if(acted)last=System.currentTimeMillis();
+            }
+            private boolean containsAny(AccessibilityNodeInfo n,String[] labels){
+              if(n==null)return false;
+              if(n.isEditable())return false;
+              CharSequence t=n.getText(),d=n.getContentDescription();
+              String a=t==null?"":t.toString().trim().toUpperCase(Locale.ROOT).replace(" ","");
+              String b=d==null?"":d.toString().trim().toUpperCase(Locale.ROOT).replace(" ","");
+              for(String v:labels){String q=v.toUpperCase(Locale.ROOT).replace(" ","");if(!q.isEmpty()&&(a.equals(q)||b.equals(q)))return true;}
+              for(int i=0;i<n.getChildCount();i++)if(containsAny(n.getChild(i),labels))return true;
+              return false;
+            }
+            private boolean click(AccessibilityNodeInfo n,String[] labels){
+              if(n==null)return false;CharSequence t=n.getText(),d=n.getContentDescription();String a=t==null?"":t.toString().trim(),b=d==null?"":d.toString().trim();
+              for(String v:labels)if(v.equalsIgnoreCase(a)||v.equalsIgnoreCase(b)){AccessibilityNodeInfo x=n;while(x!=null){if(x.isClickable())return x.performAction(AccessibilityNodeInfo.ACTION_CLICK);x=x.getParent();}}
+              for(int i=0;i<n.getChildCount();i++)if(click(n.getChild(i),labels))return true;return false;
+            }
+            private boolean focusSearch(AccessibilityNodeInfo n){
+              if(n==null)return false;
+              if(n.isEditable())return n.isFocused()||n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+              for(int i=0;i<n.getChildCount();i++)if(focusSearch(n.getChild(i)))return true;return false;
+            }
+            private boolean fillFocused(AccessibilityNodeInfo n,String value){
+              if(n==null)return false;
+              if(n.isEditable()&&n.isFocused()){Bundle b=new Bundle();b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value);return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b);}
+              for(int i=0;i<n.getChildCount();i++)if(fillFocused(n.getChild(i),value))return true;return false;
+            }
+            @Override public void onInterrupt(){}
+          }'''
+          (java.parent/"XtraMexcAccessibilityService.java").write_text(service.replace("PACKAGE", package))
+          res=root/"res"/"xml";res.mkdir(parents=True,exist_ok=True)
+          (res/"xtra_mexc_accessibility.xml").write_text('''<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+            android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+            android:accessibilityFeedbackType="feedbackGeneric"
+            android:notificationTimeout="350"
+            android:canRetrieveWindowContent="true"
+            android:description="@string/xtra_accessibility_description"
+            android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows" />''')
+          strings=root/"res"/"values"/"strings.xml"
+          s=strings.read_text() if strings.exists() else "<resources>\n</resources>\n"
+          if "xtra_accessibility_description" not in s:s=s.replace("</resources>",'<string name="xtra_accessibility_description">XTRA seçtiğiniz MEXC sözleşmesini bulmak için ekran metinlerini kullanır. Emir açmaz veya onaylamaz.</string>\n</resources>')
+          strings.write_text(s)
+          ET.register_namespace("android","http://schemas.android.com/apk/res/android")
+          mf=root/"AndroidManifest.xml";tree=ET.parse(mf);app=tree.getroot().find("application");ns="{http://schemas.android.com/apk/res/android}"
+          if not any(x.get(ns+"name")==".XtraMexcAccessibilityService" for x in app.findall("service")):
+            svc=ET.SubElement(app,"service");svc.set(ns+"name",package+".XtraMexcAccessibilityService");svc.set(ns+"permission","android.permission.BIND_ACCESSIBILITY_SERVICE");svc.set(ns+"exported","true")
+            fil=ET.SubElement(svc,"intent-filter");act=ET.SubElement(fil,"action");act.set(ns+"name","android.accessibilityservice.AccessibilityService")
+            md=ET.SubElement(svc,"meta-data");md.set(ns+"name","android.accessibilityservice");md.set(ns+"resource","@xml/xtra_mexc_accessibility")
+          tree.write(mf,encoding="utf-8",xml_declaration=True)
+          print("Opt-in navigation service added; it never interacts with order controls.")
+          PY
+      - name: Remove accessibility-based MEXC navigation from installer
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          mf=Path("app/src/main/AndroidManifest.xml")
+          tree=ET.parse(mf); root=tree.getroot(); app=root.find("application")
+          ET.register_namespace("android","http://schemas.android.com/apk/res/android")
+          ns="{http://schemas.android.com/apk/res/android}"
+          for svc in list(app.findall("service")):
+              if svc.get(ns+"name","").endswith("XtraMexcAccessibilityService"):
+                  app.remove(svc)
+          for perm in list(root.findall("uses-permission")):
+              if perm.get(ns+"name")=="android.permission.BIND_ACCESSIBILITY_SERVICE":
+                  root.remove(perm)
+          tree.write(mf,encoding="utf-8",xml_declaration=True)
+          Path("app/src/main/res/xml/xtra_mexc_accessibility.xml").unlink(missing_ok=True)
+          print("Removed AccessibilityService declaration; manual MEXC navigation remains.")
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
+      - name: Keep app identity and increment version for in-place updates
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("app/build.gradle")
+          if not p.exists():
+              p = Path("app/build.gradle.kts")
+          if not p.exists():
+              raise SystemExit("Android app Gradle file not found")
+          s = p.read_text()
+          m = re.search(r'(?m)^\s*versionCode\s*(?:=\s*)?(\d+)', s)
+          if not m:
+              raise SystemExit("versionCode declaration not found; refusing to guess app identity")
+          current = int(m.group(1))
+          run_number = int(__import__("os").environ["GITHUB_RUN_NUMBER"])
+          next_code = max(current + 1, 1000 + run_number)
+          s = s[:m.start(1)] + str(next_code) + s[m.end(1):]
+          p.write_text(s)
+          print(f"Android versionCode: {current} -> {next_code}")
+          # Deliberately do not change applicationId/package name or signing identity.
+          PY
+      - name: Restore stable Android signing key
+        env:
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Stable signing key is missing. Refusing to publish an APK that cannot update the installed app."
+            exit 1
+          fi
+          mkdir -p "$HOME/.android"
+          printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
+          echo "Stable Android signing key restored and alias verified."
       - name: Build APK
-        run: gradle :app:assembleDebug
-
+        run: gradle :app:assembleDebug --stacktrace
+      - name: Validate dashboard JavaScript and safety invariants
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, subprocess, sys
+          html=Path("xtra-pro/index.html").read_text(encoding="utf-8")
+          scripts=re.findall(r"<script\b[^>]*>([\s\S]*?)</script>",html,re.I)
+          if not scripts: raise SystemExit("No inline JavaScript found")
+          for i,script in enumerate(scripts):
+              p=Path(f"/tmp/xtra-inline-{i}.js")
+              p.write_text(script,encoding="utf-8")
+              subprocess.run(["node","--check",str(p)],check=True)
+          required=["function openMexcTrade()","function mexcTradePayload()","function copyMexcContract()","function copyMexcPlan()","id=\"trade-category\"","id=\"settings-category\"","id=\"signals-category\""]
+          missing=[x for x in required if x not in html]
+          if missing: raise SystemExit("Missing required dashboard controls: "+", ".join(missing))
+          forbidden=["createOrder(","placeOrder(","submitOrder(","futuresOrder("]
+          found=[x for x in forbidden if x in html]
+          if found: raise SystemExit("Real-order API call found in dashboard: "+", ".join(found))
+          print(f"Validated {len(scripts)} inline script block(s), required dashboard controls, and no direct order API calls.")
+          PY
+      - name: Validate LONG and SHORT signal analysis with deterministic market fixtures
+        run: |
+          node <<'JS'
+          const fs = require('fs');
+          const vm = require('vm');
+          const html = fs.readFileSync('xtra-pro/index.html', 'utf8');
+          const a = html.indexOf('<script');
+          const b = html.indexOf('>', a);
+          const c = html.indexOf('</script>', b);
+          if (a < 0 || b < 0 || c < 0) throw new Error('Dashboard script not found');
+          const script = html.slice(b + 1, c);
+          function extract(name, nextName) {
+            let start = script.indexOf('function ' + name + '(');
+            if (start >= 6 && script.slice(start - 6, start) === 'async ') start -= 6;
+            let end = script.indexOf('function ' + nextName + '(', start + 1);
+            if (end >= 6 && script.slice(end - 6, end) === 'async ') end -= 6;
+            if (start < 0 || end < 0) throw new Error('Missing signal function: ' + name);
+            return script.slice(start, end);
+          }
+          const source = ['analyze:emaSeries','emaSeries:EMA','EMA:macdHistogram','macdHistogram:RSI','RSI:normSymbol'].map(x => {const [p,q]=x.split(':');return extract(p,q)}).join(String.fromCharCode(10));
+          const sandbox = { Promise, Math, Number, Error, cloudApi: x => x, get: async url => {
+            const rising = url.includes('BULL');
+            const closes = Array.from({length:100}, (_,i) => rising ? 100+i*1.2+Math.sin(i)*0.2 : 220-i*1.2+Math.sin(i)*0.2);
+            return closes.map((v,i) => [i,v,v+1,v-1,v,1000]);
+          }};
+          vm.createContext(sandbox);
+          (async () => {
+            const nl = String.fromCharCode(10);
+            const api = await vm.runInContext('(async function(){' + nl + source + nl + '; return {analyze}; })()', sandbox);
+            const up = await api.analyze('binance', ['BULLUSDT'], [{symbol:'BULLUSDT'}]);
+            const down = await api.analyze('binance', ['BEARUSDT'], [{symbol:'BEARUSDT'}]);
+            if (up.length !== 1 || up[0].side !== 'LONG' || up[0].score < 65) throw new Error('Synthetic bullish market did not produce a valid LONG signal');
+            if (down.length !== 1 || down[0].side !== 'SHORT' || down[0].score < 65) throw new Error('Synthetic bearish market did not produce a valid SHORT signal');
+            if (![up[0].rsi,up[0].ema20,up[0].ema50,up[0].macd].every(Number.isFinite)) throw new Error('Indicator output contains invalid numbers');
+            console.log('Signal fixture tests passed: LONG=' + up[0].score + ', SHORT=' + down[0].score);
+          })().catch(e => { console.error(e); process.exit(1); });
+          JS
+      - name: Sign APK with the persistent key
+        run: |
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android app/build/outputs/apk/debug/app-debug.apk
+          "$APKSIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
+      - name: Validate APK package, manifest, and signing (emulator unavailable)
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
+          "$APKSIGNER" verify --verbose "$APK"
+          "$AAPT" dump badging "$APK" | tee /tmp/xtra-apk-badging.txt
+          grep -F "package: name='com.mexc.kontrol'" /tmp/xtra-apk-badging.txt
+          unzip -t "$APK" >/tmp/xtra-apk-zipcheck.txt
+          grep -F "No errors detected" /tmp/xtra-apk-zipcheck.txt
+          echo "APK archive, Android package identity, manifest metadata, and signature checks passed."
+          echo "::notice::Android emulator runtime launch was not available in this CI environment; no emulator/device launch test is claimed. MEXC app navigation remains unverified."
+      - name: Publish permanent APK release for in-app updates
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: xtra-v${{ github.run_number }}
+          name: XTRA TRADE PRO ${{ github.run_number }}
+          make_latest: true
+          files: app/build/outputs/apk/debug/app-debug.apk
+          body: "XTRA TRADE PRO Android update. Install over the existing app; do not uninstall first."
       - uses: actions/upload-artifact@v4
         with:
-          name: MEXC-KONTROL-APK
+          name: XTRA-TRADE-PRO-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+# Rebuild from the complete incident-alert integration commit.
