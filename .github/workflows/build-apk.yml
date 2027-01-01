@@ -260,9 +260,15 @@ jobs:
           public class XtraMexcAccessibilityService extends AccessibilityService {
             private long last=0;
             public static boolean isEnabled(Context c){
-              String id=c.getPackageName()+"/"+XtraMexcAccessibilityService.class.getName();
-              String v=android.provider.Settings.Secure.getString(c.getContentResolver(),android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-              return v!=null&&v.toLowerCase(Locale.ROOT).contains(id.toLowerCase(Locale.ROOT));
+              android.view.accessibility.AccessibilityManager manager=(android.view.accessibility.AccessibilityManager)c.getSystemService(Context.ACCESSIBILITY_SERVICE);
+              if(manager==null)return false;
+              String expectedPackage=c.getPackageName();
+              String expectedClass=XtraMexcAccessibilityService.class.getName();
+              for(android.accessibilityservice.AccessibilityServiceInfo info:manager.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
+                android.content.pm.ResolveInfo resolved=info.getResolveInfo();
+                if(resolved!=null&&resolved.serviceInfo!=null&&expectedPackage.equals(resolved.serviceInfo.packageName)&&expectedClass.equals(resolved.serviceInfo.name))return true;
+              }
+              return false;
             }
             @Override protected void onServiceConnected(){AccessibilityServiceInfo i=new AccessibilityServiceInfo();i.eventTypes=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED|AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;i.feedbackType=AccessibilityServiceInfo.FEEDBACK_GENERIC;i.flags=AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS|AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;i.notificationTimeout=350;setServiceInfo(i);}
             @Override public void onAccessibilityEvent(AccessibilityEvent e){
