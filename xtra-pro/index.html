@@ -416,7 +416,7 @@ const $=id=>document.getElementById(id);let mode='all',exchangeMode='all',data={
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:6});const pct=n=>(n>=0?'+':'')+n.toFixed(2)+'%';
 let nativeMarketSeq=0;const nativeMarketPending=new Map();
 window.onNativeMarketData=function(id,body,error){const p=nativeMarketPending.get(String(id));if(!p)return;nativeMarketPending.delete(String(id));if(error){p.reject(Error(error));return}try{p.resolve(JSON.parse(body))}catch(e){p.reject(e)}};
-async function get(url){const u=new URL(url,location.href);if(localStorage.getItem('xtraLocalMode')!=='0'&&window.XtraNotifications&&typeof window.XtraNotifications.fetchMarket==='function'&&u.pathname.startsWith('/api/market/')){const exchange=(u.searchParams.get('exchange')||'').toLowerCase(),kind=u.pathname.endsWith('/tickers')?'tickers':u.pathname.endsWith('/klines')?'klines':'';if(!['binance','mexc'].includes(exchange)||!kind)throw Error('Geçersiz piyasa isteği');const id=String(++nativeMarketSeq);return new Promise((resolve,reject)=>{nativeMarketPending.set(id,{resolve,reject});try{window.XtraNotifications.fetchMarket(id,exchange,kind,u.searchParams.get('symbol')||'',u.searchParams.get('interval')||'15m')}catch(e){nativeMarketPending.delete(id);reject(e)}setTimeout(()=>{const p=nativeMarketPending.get(id);if(p){nativeMarketPending.delete(id);p.reject(Error('Borsa bağlantısı zaman aşımına uğradı'))}},15000)})}let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
+async function get(url){const u=new URL(url,location.href);if(u.pathname.startsWith('/api/market/')&&localStorage.getItem('xtraLocalMode')!=='0'){if(!window.XtraNotifications||typeof window.XtraNotifications.fetchMarket!=='function')throw Error('Android piyasa veri bağlantısı bulunamadı. Bu APK köprüsü başlatılmamış.');const exchange=(u.searchParams.get('exchange')||'').toLowerCase(),kind=u.pathname.endsWith('/tickers')?'tickers':u.pathname.endsWith('/klines')?'klines':'';if(!['binance','mexc'].includes(exchange)||!kind)throw Error('Geçersiz piyasa isteği');const id=String(++nativeMarketSeq);return new Promise((resolve,reject)=>{nativeMarketPending.set(id,{resolve,reject});try{window.XtraNotifications.fetchMarket(id,exchange,kind,u.searchParams.get('symbol')||'',u.searchParams.get('interval')||'15m')}catch(e){nativeMarketPending.delete(id);reject(Error('Android veri isteği başlatılamadı: '+e.message))}setTimeout(()=>{const p=nativeMarketPending.get(id);if(p){nativeMarketPending.delete(id);p.reject(Error(exchange.toUpperCase()+' '+kind+' isteği 15 saniyede yanıt vermedi'))}},15000)})}let r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
 let localScanningEnabled=localStorage.getItem('xtraLocalScanning')!=='0';
 let localSignalSnapshotReady=false;
 function notifyLocalSignals(){
@@ -458,7 +458,7 @@ async function scan(){
   render();
   notifyLocalSignals();
   checkPaperStops();
-  $('updated').textContent=(br.status==='fulfilled'||mr.status==='fulfilled')?'Son güncelleme '+new Date().toLocaleTimeString('tr-TR'):'Borsa bağlantısı kurulamadı';
+  $('updated').textContent=(br.status==='fulfilled'||mr.status==='fulfilled')?'Son güncelleme '+new Date().toLocaleTimeString('tr-TR'):'Veri bağlantısı hatası · Binance: '+(br.reason?.message||'yanıt yok')+' · MEXC: '+(mr.reason?.message||'yanıt yok');
   
  }catch(e){$('updated').textContent='Veri hatası: '+(e.message||'bağlantı kurulamadı');console.error('XTRA scan error',e)}
  finally{if(btn)btn.disabled=false}
