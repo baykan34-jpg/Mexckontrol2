@@ -229,7 +229,7 @@ jobs:
           src=java.read_text()
           start=src.find("@JavascriptInterface public void openMexcContract(")
           if start<0: raise SystemExit("openMexcContract missing")
-          end=src.find("          }\\n          '''",start)
+          end=src.find("\\n",start)
           if end<0: raise SystemExit("method end missing")
           method='''@JavascriptInterface public void openMexcContract(String contract,String side,String entry,String stop,String target,String leverage){
             activity.runOnUiThread(()->{try{
