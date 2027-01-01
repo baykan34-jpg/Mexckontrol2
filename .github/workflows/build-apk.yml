@@ -481,10 +481,10 @@ jobs:
             return closes.map((v,i) => [i,v,v+1,v-1,v,1000]);
           }};
           vm.createContext(sandbox);
-          vm.runInContext(source, sandbox);
+          const api = await vm.runInContext('(async function(){\\n' + source + '\\n; return {analyze}; })()', sandbox);
           (async () => {
-            const up = await sandbox.analyze('binance', ['BULLUSDT'], [{symbol:'BULLUSDT'}]);
-            const down = await sandbox.analyze('binance', ['BEARUSDT'], [{symbol:'BEARUSDT'}]);
+            const up = await api.analyze('binance', ['BULLUSDT'], [{symbol:'BULLUSDT'}]);
+            const down = await api.analyze('binance', ['BEARUSDT'], [{symbol:'BEARUSDT'}]);
             if (up.length !== 1 || up[0].side !== 'LONG' || up[0].score < 65) throw new Error('Synthetic bullish market did not produce a valid LONG signal');
             if (down.length !== 1 || down[0].side !== 'SHORT' || down[0].score < 65) throw new Error('Synthetic bearish market did not produce a valid SHORT signal');
             if (![up[0].rsi,up[0].ema20,up[0].ema50,up[0].macd].every(Number.isFinite)) throw new Error('Indicator output contains invalid numbers');
