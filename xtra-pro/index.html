@@ -382,7 +382,7 @@ header{background:rgba(2,9,18,.98);border-bottom:1px solid #123b5e;padding:calc(
 <div class="sim"><div><div class="hint">Sanal bakiye</div><b id="balance" style="font-size:21px">1,000.00 USDT</b></div><button onclick="resetPaper()">Sıfırla</button></div>
 <div class="section"><h2>Açık simülasyonlar</h2><span class="hint" id="openCount">0 pozisyon</span></div><div id="positions" class="list"><div class="empty">Henüz sanal işlem yok.</div></div><div class="section"><h2>İşlem geçmişi</h2><span class="hint" id="historyCount">0 kapanan işlem</span></div><div id="paperHistory" class="list"><div class="empty">Henüz kapanan sanal işlem yok.</div></div>
 </section>
-<section class="app-category" id="settings-category"><div class="section" id="settings"><h2>Ayarlar</h2><span class="hint">Uygulama ve güvenlik</span></div><div class="card" style="display:grid;gap:10px"><div><b>Bildirimler</b><div class="meta" id="settingsNotificationStatus">İzin durumu kontrol ediliyor…</div></div><button onclick="enableSignalNotifications()">Sinyal bildirimlerini etkinleştir</button><div class="meta" id="signalNotificationStatus">Yeni LONG / SHORT sinyalleri için bildirim izni gerekir.</div><div style="height:1px;background:var(--line)"></div><div><b>Bulut bağlantısı</b><div class="meta" id="settingsTokenStatus">Erişim anahtarı kontrol ediliyor…</div></div><button onclick="goSection('cloudPanel')">Bulut erişim anahtarına git</button><div style="height:1px;background:var(--line)"></div><div><b>Uygulama güncellemesi</b><div class="meta" id="appUpdateStatus">Yeni sürümü uygulama içinden kontrol edip indirebilirsin.</div></div><button onclick="startAppUpdate()">Güncellemeyi kontrol et ve indir</button><div style="height:1px;background:var(--line)"></div><div><b>İşlem güvenliği</b><div class="meta">Gerçek emir gönderimi kapalıdır. Bot yalnızca tarama, sinyal, analiz ve pozisyon takibi yapar; gerçek işlemler MEXC uygulamasında manuel yönetilir.</div><b style="color:var(--green)">GERÇEK EMİR: KAPALI</b></div></div>
+<section class="app-category" id="settings-category"><div class="section" id="settings"><h2>Ayarlar</h2><span class="hint">Uygulama ve güvenlik</span></div><div class="card" style="display:grid;gap:10px"><div><b>Bildirimler</b><div class="meta" id="settingsNotificationStatus">İzin durumu kontrol ediliyor…</div></div><button onclick="enableSignalNotifications()">Sinyal bildirimlerini etkinleştir</button><div class="meta" id="signalNotificationStatus">Yeni LONG / SHORT sinyalleri için bildirim izni gerekir.</div><div style="height:1px;background:var(--line)"></div><div><b>Bulut sunucu adresi</b><div class="meta">VPS kurulduğunda HTTPS API adresini buraya yaz. Boş bırakırsan mevcut varsayılan adres kullanılır.</div><input id="cloudBaseInput" class="trade-input" type="url" inputmode="url" placeholder="https://api.ornekalanadi.com"><button onclick="saveCloudBase()">Sunucu adresini kaydet</button><div class="meta" id="cloudBaseStatus">Mevcut: varsayılan sunucu</div></div><div><b>Bulut erişim anahtarı</b><div class="meta" id="settingsTokenStatus">Erişim anahtarı kontrol ediliyor…</div></div><button onclick="goSection('cloudPanel')">Bulut erişim anahtarına git</button><div style="height:1px;background:var(--line)"></div><div><b>Uygulama güncellemesi</b><div class="meta" id="appUpdateStatus">Yeni sürümü uygulama içinden kontrol edip indirebilirsin.</div></div><button onclick="startAppUpdate()">Güncellemeyi kontrol et ve indir</button><div style="height:1px;background:var(--line)"></div><div><b>İşlem güvenliği</b><div class="meta">Gerçek emir gönderimi kapalıdır. Bot yalnızca tarama, sinyal, analiz ve pozisyon takibi yapar; gerçek işlemler MEXC uygulamasında manuel yönetilir.</div><b style="color:var(--green)">GERÇEK EMİR: KAPALI</b></div></div>
 
 <div class="card" id="cloudPanel" style="margin-top:10px"><div class="qhead"><b>BULUT TARAMASI</b><span id="cloudState">Bağlanıyor…</span></div><div class="meta" id="cloudSummary">Sunucu arka planda MEXC + Binance vadeli piyasalarını tarıyor.</div><div class="meta" id="cloudLeaders" style="margin-top:6px"></div><div class="toolbar" style="margin-top:10px"><button id="scanPauseBtn" onclick="setCloudScanning(false)">Taramayı durdur</button><button id="scanResumeBtn" onclick="setCloudScanning(true)">Taramayı başlat</button></div><div class="meta" id="scanControlStatus" style="margin-top:6px">Tarama kontrolü sunucuya bağlanıyor.</div></div>
 <div class="card" id="cloudAccessCard" style="margin-top:10px"><b>Güvenli bulut erişimi</b><div class="meta">Sunucu erişim anahtarını buraya gir. Bu anahtar MEXC API anahtarından farklıdır.</div><input id="appToken" class="trade-input" type="password" autocomplete="off" placeholder="Bulut erişim anahtarı"><button style="margin-top:8px" onclick="saveAppToken()">Bağlantı anahtarını kaydet</button><div class="meta" id="appTokenState">Anahtar bu cihazda saklanır.</div></div>
@@ -401,18 +401,29 @@ function goSection(id){
  if(key==='portfolio'&&typeof loadMexcPositions==='function')loadMexcPositions();
 }
 goSection('portfolio');
+if($('cloudBaseInput'))$('cloudBaseInput').value=localStorage.getItem('xtraCloudBase')||'';
+if($('cloudBaseStatus'))$('cloudBaseStatus').textContent=localStorage.getItem('xtraCloudBase')?'Kayıtlı: '+localStorage.getItem('xtraCloudBase'):'Mevcut: varsayılan sunucu';
+const DEFAULT_CLOUD_BASE='https://xtra-trade-pro-worker-production.up.railway.app';
+function cloudBase(){return (localStorage.getItem('xtraCloudBase')||DEFAULT_CLOUD_BASE).replace(/\\/$/,'')}
+function cloudApi(path){return cloudBase()+(String(path).startsWith('/')?String(path):'/'+String(path))}
+function saveCloudBase(){
+ const field=$('cloudBaseInput'),status=$('cloudBaseStatus'),raw=(field.value||'').trim();
+ if(!raw){localStorage.removeItem('xtraCloudBase');field.value='';status.textContent='Varsayılan bulut adresi kullanılacak.';return}
+ try{const u=new URL(raw);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||!(u.pathname==='/'||u.pathname===''))throw Error('HTTPS adresi gir; yol, kullanıcı bilgisi veya parametre ekleme.');localStorage.setItem('xtraCloudBase',u.origin);field.value=u.origin;status.textContent='Bulut adresi kaydedildi: '+u.origin}
+ catch(e){status.textContent='Geçersiz adres: '+e.message}
+}
 const $=id=>document.getElementById(id);let mode='all',exchangeMode='all',data={binance:[],mexc:[]},tickerPrices={binance:{},mexc:{}},marketInfo={binance:null,mexc:null},selected=null,klines=[],paper=JSON.parse(localStorage.getItem('xtraPaper')||'{"balance":1000,"positions":[]}');paper.history=Array.isArray(paper.history)?paper.history:[];if(paper.positions.length===0&&paper.history.length===1&&extremePriceMismatch(paper.history[0].entry,paper.history[0].exit)){paper.balance=1000;localStorage.setItem('xtraPaper',JSON.stringify(paper));}
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:6});const pct=n=>(n>=0?'+':'')+n.toFixed(2)+'%';
 let nativeMarketSeq=0;const nativeMarketPending=new Map();
 window.onNativeMarketData=function(id,body,error){const p=nativeMarketPending.get(String(id));if(!p)return;nativeMarketPending.delete(String(id));if(error){p.reject(Error(error));return}try{p.resolve(JSON.parse(body))}catch(e){p.reject(e)}};
-async function get(url){const u=new URL(url,location.href);if(window.XtraNotifications&&typeof window.XtraNotifications.fetchMarket==='function'&&u.pathname.startsWith('/api/market/')){const exchange=(u.searchParams.get('exchange')||'').toLowerCase(),kind=u.pathname.endsWith('/tickers')?'tickers':u.pathname.endsWith('/klines')?'klines':'';if(!['binance','mexc'].includes(exchange)||!kind)throw Error('Geçersiz piyasa isteği');const id=String(++nativeMarketSeq);return new Promise((resolve,reject)=>{nativeMarketPending.set(id,{resolve,reject});try{window.XtraNotifications.fetchMarket(id,exchange,kind,u.searchParams.get('symbol')||'',u.searchParams.get('interval')||'15m')}catch(e){nativeMarketPending.delete(id);reject(e)}setTimeout(()=>{const p=nativeMarketPending.get(id);if(p){nativeMarketPending.delete(id);p.reject(Error('Borsa bağlantısı zaman aşımına uğradı'))}},15000)})}let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
+async function get(url){const u=new URL(url,location.href);if(!localStorage.getItem('xtraCloudBase')&&window.XtraNotifications&&typeof window.XtraNotifications.fetchMarket==='function'&&u.pathname.startsWith('/api/market/')){const exchange=(u.searchParams.get('exchange')||'').toLowerCase(),kind=u.pathname.endsWith('/tickers')?'tickers':u.pathname.endsWith('/klines')?'klines':'';if(!['binance','mexc'].includes(exchange)||!kind)throw Error('Geçersiz piyasa isteği');const id=String(++nativeMarketSeq);return new Promise((resolve,reject)=>{nativeMarketPending.set(id,{resolve,reject});try{window.XtraNotifications.fetchMarket(id,exchange,kind,u.searchParams.get('symbol')||'',u.searchParams.get('interval')||'15m')}catch(e){nativeMarketPending.delete(id);reject(e)}setTimeout(()=>{const p=nativeMarketPending.get(id);if(p){nativeMarketPending.delete(id);p.reject(Error('Borsa bağlantısı zaman aşımına uğradı'))}},15000)})}let r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
 async function scan(){
  $('updated').textContent='Borsalardan fiyat verisi alınıyor…';
  const btn=document.querySelector('.toolbar button');if(btn)btn.disabled=true;
  try{
   const results=await Promise.allSettled([
-   get('https://xtra-trade-pro-worker-production.up.railway.app/api/market/tickers?exchange=binance'),
-   get('https://xtra-trade-pro-worker-production.up.railway.app/api/market/tickers?exchange=mexc')
+   get(cloudApi('/api/market/tickers?exchange=binance')),
+   get(cloudApi('/api/market/tickers?exchange=mexc'))
   ]);
   const br=results[0],mr=results[1];
   if(br.status==='fulfilled'&&Array.isArray(br.value)){
@@ -441,7 +452,7 @@ async function scan(){
  }catch(e){$('updated').textContent='Veri hatası: '+(e.message||'bağlantı kurulamadı');console.error('XTRA scan error',e)}
  finally{if(btn)btn.disabled=false}
 }
-async function analyze(exchange,symbols,tickers){let out=[];for(let i=0;i<symbols.length;i+=8){let batch=symbols.slice(i,i+8);let res=await Promise.allSettled(batch.map(async sym=>{let url='https://xtra-trade-pro-worker-production.up.railway.app/api/market/klines?exchange='+exchange+'&symbol='+encodeURIComponent(sym)+'&interval='+(exchange==='binance'?'15m':'Min15');let raw=await get(url);let rows=exchange==='binance'?raw:(raw.data?.time||[]).map((t,j)=>[t,raw.data.open[j],raw.data.high[j],raw.data.low[j],raw.data.close[j],raw.data.vol[j]]);let c=rows.map(x=>Number(x[4])).filter(Number.isFinite);if(c.length<55)return null;let rsi=RSI(c,14),e20=EMA(c,20),e50=EMA(c,50),mh=macdHistogram(c),hist=mh.at(-1)||0,prev=mh.at(-2)||0,last=c.at(-1);const clamp=(v,lo=-100,hi=100)=>Math.max(lo,Math.min(hi,v));const trendPart=clamp((e20/e50-1)*10000),pricePart=clamp((last/e20-1)*20000),macdPart=clamp((hist/last)*100000),momentumPart=clamp(((hist-prev)/last)*200000),rsiPart=clamp((rsi-50)*3);const directional=trendPart*.30+pricePart*.20+macdPart*.25+momentumPart*.10+rsiPart*.15;let bull=Math.round(50+directional/2),bear=100-bull;let side=bull>=65&&bull-bear>=15?'LONG':bear>=65&&bear-bull>=15?'SHORT':'WAIT';let t=tickers[i+batch.indexOf(sym)]||{};return {symbol:sym,exchange,price:c.at(-1),change:Number(t.priceChangePercent??(Number(t.riseFallRate||0)*100)),rsi,ema20:e20,ema50:e50,macd:hist,bullScore:bull,bearScore:bear,score:Math.max(bull,bear),side,closes:c,highs:rows.map(x=>Number(x[2])),lows:rows.map(x=>Number(x[3]))}}));out.push(...res.filter(x=>x.status==='fulfilled'&&x.value).map(x=>x.value))}return out}
+async function analyze(exchange,symbols,tickers){let out=[];for(let i=0;i<symbols.length;i+=8){let batch=symbols.slice(i,i+8);let res=await Promise.allSettled(batch.map(async sym=>{let url=cloudApi('/api/market/klines?exchange='+exchange+'&symbol='+encodeURIComponent(sym)+'&interval='+(exchange==='binance'?'15m':'Min15'));let raw=await get(url);let rows=exchange==='binance'?raw:(raw.data?.time||[]).map((t,j)=>[t,raw.data.open[j],raw.data.high[j],raw.data.low[j],raw.data.close[j],raw.data.vol[j]]);let c=rows.map(x=>Number(x[4])).filter(Number.isFinite);if(c.length<55)return null;let rsi=RSI(c,14),e20=EMA(c,20),e50=EMA(c,50),mh=macdHistogram(c),hist=mh.at(-1)||0,prev=mh.at(-2)||0,last=c.at(-1);const clamp=(v,lo=-100,hi=100)=>Math.max(lo,Math.min(hi,v));const trendPart=clamp((e20/e50-1)*10000),pricePart=clamp((last/e20-1)*20000),macdPart=clamp((hist/last)*100000),momentumPart=clamp(((hist-prev)/last)*200000),rsiPart=clamp((rsi-50)*3);const directional=trendPart*.30+pricePart*.20+macdPart*.25+momentumPart*.10+rsiPart*.15;let bull=Math.round(50+directional/2),bear=100-bull;let side=bull>=65&&bull-bear>=15?'LONG':bear>=65&&bear-bull>=15?'SHORT':'WAIT';let t=tickers[i+batch.indexOf(sym)]||{};return {symbol:sym,exchange,price:c.at(-1),change:Number(t.priceChangePercent??(Number(t.riseFallRate||0)*100)),rsi,ema20:e20,ema50:e50,macd:hist,bullScore:bull,bearScore:bear,score:Math.max(bull,bear),side,closes:c,highs:rows.map(x=>Number(x[2])),lows:rows.map(x=>Number(x[3]))}}));out.push(...res.filter(x=>x.status==='fulfilled'&&x.value).map(x=>x.value))}return out}
 function emaSeries(a,p){if(!a.length)return[];let k=2/(p+1),v=a[0],o=[v];for(let i=1;i<a.length;i++){v=a[i]*k+v*(1-k);o.push(v)}return o}
 function EMA(a,p){let x=emaSeries(a,p);return x[x.length-1]||0}
 function macdHistogram(a){let f=emaSeries(a,12),sl=emaSeries(a,26),line=a.map((_,i)=>f[i]-sl[i]),sig=emaSeries(line,9);return line.map((v,i)=>v-sig[i])}
@@ -525,7 +536,7 @@ function notifyEmergencyIncident(item){
 async function loadEmergencyIncidents(){
   if(!getAppToken())return;
   try{
-   const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/emergency/incidents',{headers:{'X-XTRA-Token':getAppToken()},cache:'no-store'});
+   const r=await fetch(cloudApi('/api/emergency/incidents'),{headers:{'X-XTRA-Token':getAppToken()},cache:'no-store'});
    const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||('HTTP '+r.status));
    const items=Array.isArray(j.incidents)?j.incidents:[];
    const open=items.filter(x=>String(x.status).toUpperCase()==='OPEN');
@@ -538,7 +549,7 @@ function safeText(v){return String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;'
 async function previewAndApplyManualTpsl(positionId){
  const token=getAppToken();if(!token){alert('Önce bulut erişim anahtarını kaydet.');return;}
  try{
-  const base='https://xtra-trade-pro-worker-production.up.railway.app';
+  const base=cloudBase();
   const r=await fetch(base+'/api/mexc/positions/tpsl-preview?position_id='+encodeURIComponent(positionId),{headers:{'X-XTRA-Token':token},cache:'no-store'});
   const p=await r.json();if(!r.ok||!p.ok)throw Error(p.error||('HTTP '+r.status));
   if(p.already_protected){alert('Bu pozisyon zaten aynı TP/SL seviyeleriyle korunuyor.');await loadMexcPositions();return;}
@@ -555,7 +566,7 @@ async function loadMexcPositions(){
  if(!getAppToken()){status.textContent='Bulut bağlantısı bekleniyor.';box.innerHTML='<div class="empty">Pozisyonları görüntülemek için bağlantı anahtarı gerekli.</div>';return;}
  status.textContent='Pozisyon bilgileri görüntüleniyor…';
  try{
-  const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/mexc/positions',{headers:{'X-XTRA-Token':getAppToken()},cache:'no-store'});
+  const r=await fetch(cloudApi('/api/mexc/positions'),{headers:{'X-XTRA-Token':getAppToken()},cache:'no-store'});
   const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||('HTTP '+r.status));
   const positions=Array.isArray(j.positions)?j.positions:[];
   status.textContent=positions.length+' açık pozisyon · Son görüntüleme '+new Date().toLocaleTimeString('tr-TR');
@@ -572,7 +583,7 @@ async function setCloudScanning(enabled){
  const path=enabled?'/api/scanning/start':'/api/scanning/stop';
  $('scanControlStatus').textContent=enabled?'Tarama başlatılıyor…':'Yeni taramalar durduruluyor…';
  try{
-  const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app'+path,{method:'POST',headers:{'X-XTRA-Token':getAppToken()}});
+  const r=await fetch(cloudApi(path),{method:'POST',headers:{'X-XTRA-Token':getAppToken()}});
   const j=await r.json(); if(!r.ok||!j.ok)throw Error(j.error||'Kontrol isteği başarısız');
   $('scanControlStatus').textContent=j.scanning_enabled?'Tarama açık. Sunucu durumu yenileniyor…':'Tarama durduruldu. Açık pozisyonlar ve TP/SL emirleri etkilenmedi.';
   await loadCloudScanner();
@@ -643,7 +654,7 @@ function detectNewTradingSignals(items){
 }
 async function loadDurableSignalTracker(){
  try{
-  const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/signals/tracker',{cache:'no-store'});
+  const r=await fetch(cloudApi('/api/signals/tracker'),{cache:'no-store'});
   const j=await r.json(); if(!r.ok||!j.ok)throw Error(j.error||'Takip verisi alınamadı');
   detectNewTradingSignals(j.items||[]);
   trackedSignals={};
@@ -671,7 +682,7 @@ function renderSignalTracker(){
 
 async function loadCloudScanner(){
  try{
-  const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/signals',{cache:'no-store'});
+  const r=await fetch(cloudApi('/api/signals'),{cache:'no-store'});
   if(!r.ok)throw Error('HTTP '+r.status);
   const j=await r.json(),mx=j.exchanges?.mexc||{},bn=j.exchanges?.binance||{};
   await loadDurableSignalTracker();
@@ -704,7 +715,7 @@ async function runHistoricalBacktest(){
  if(!symbols.length||symbols.length>10){$('btStatus').textContent='1 ile 10 arasında parite gir.';return;}
  $('btRun').disabled=true;$('btStatus').textContent='Geçmiş mumlar indiriliyor ve simülasyon hesaplanıyor…';$('btResults').innerHTML='';
  try{
-  const r=await fetch('https://xtra-trade-pro-worker-production.up.railway.app/api/backtest/batch',{method:'POST',headers:{'Content-Type':'application/json','X-XTRA-Token':token},body:JSON.stringify({exchange,symbols,days})});
+  const r=await fetch(cloudApi('/api/backtest/batch'),{method:'POST',headers:{'Content-Type':'application/json','X-XTRA-Token':token},body:JSON.stringify({exchange,symbols,days})});
   const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||('HTTP '+r.status));
   $('btStatus').textContent='Geçmiş simülasyon tamamlandı: '+j.completed+'/'+j.requested+' parite · Gerçek açılan emir: 0 · Otomatik emir: KAPALI';
   const rows=j.results||[];
