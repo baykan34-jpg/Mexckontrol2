@@ -390,6 +390,24 @@ jobs:
           tree.write(mf,encoding="utf-8",xml_declaration=True)
           print("Opt-in navigation service added; it never interacts with order controls.")
           PY
+      - name: Remove accessibility-based MEXC navigation from installer
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          mf=Path("app/src/main/AndroidManifest.xml")
+          tree=ET.parse(mf); root=tree.getroot(); app=root.find("application")
+          ns="{http://schemas.android.com/apk/res/android}"
+          for svc in list(app.findall("service")):
+              if svc.get(ns+"name","").endswith("XtraMexcAccessibilityService"):
+                  app.remove(svc)
+          for perm in list(root.findall("uses-permission")):
+              if perm.get(ns+"name")=="android.permission.BIND_ACCESSIBILITY_SERVICE":
+                  root.remove(perm)
+          tree.write(mf,encoding="utf-8",xml_declaration=True)
+          Path("app/src/main/res/xml/xtra_mexc_accessibility.xml").unlink(missing_ok=True)
+          print("Removed AccessibilityService declaration; manual MEXC navigation remains.")
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
