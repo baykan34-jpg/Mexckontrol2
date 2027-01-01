@@ -418,7 +418,7 @@ let nativeMarketSeq=0;const nativeMarketPending=new Map();
 window.onNativeMarketData=function(id,body,error){const p=nativeMarketPending.get(String(id));if(!p)return;nativeMarketPending.delete(String(id));if(error){p.reject(Error(error));return}try{p.resolve(JSON.parse(body))}catch(e){p.reject(e)}};
 async function get(url){
  const u=new URL(url,location.href);
- if(u.pathname.startsWith('/api/market/')&&localStorage.getItem('xtraLocalMode')!=='0'){
+ if(u.pathname.startsWith('/api/market/')){
   const exchange=(u.searchParams.get('exchange')||'').toLowerCase(),kind=u.pathname.endsWith('/tickers')?'tickers':u.pathname.endsWith('/klines')?'klines':'';
   if(!['binance','mexc'].includes(exchange)||!kind)throw Error('Geçersiz piyasa isteği');
   const sym=u.searchParams.get('symbol')||'',iv=u.searchParams.get('interval')||'15m';
