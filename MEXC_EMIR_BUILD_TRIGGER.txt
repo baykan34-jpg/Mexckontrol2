@@ -1,0 +1,1 @@
+Trigger APK workflow for MEXC Emir source.
