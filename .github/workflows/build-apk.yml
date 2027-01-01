@@ -248,7 +248,7 @@ jobs:
           }'''
           src=src[:start]+method+src[end:]
           java.write_text(src)
-          service='''package com.mexc.kontrol;
+          service='''package PACKAGE;
           import android.accessibilityservice.AccessibilityService;
           import android.accessibilityservice.AccessibilityServiceInfo;
           import android.content.Context;
@@ -281,7 +281,7 @@ jobs:
             private boolean fill(AccessibilityNodeInfo n,String v){if(n==null)return false;if(n.isEditable()&&n.isFocused()){Bundle b=new Bundle();b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,v);return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b);}for(int i=0;i<n.getChildCount();i++)if(fill(n.getChild(i),v))return true;return false;}
             @Override public void onInterrupt(){}
           }'''
-          (java.parent/"XtraMexcAccessibilityService.java").write_text(service)
+          (java.parent/"XtraMexcAccessibilityService.java").write_text(service.replace("PACKAGE", package))
           res=root/"res"/"xml";res.mkdir(parents=True,exist_ok=True)
           (res/"xtra_mexc_accessibility.xml").write_text('''<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
             android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
@@ -297,7 +297,7 @@ jobs:
           ET.register_namespace("android","http://schemas.android.com/apk/res/android")
           mf=root/"AndroidManifest.xml";tree=ET.parse(mf);app=tree.getroot().find("application");ns="{http://schemas.android.com/apk/res/android}"
           if not any(x.get(ns+"name")==".XtraMexcAccessibilityService" for x in app.findall("service")):
-            svc=ET.SubElement(app,"service");svc.set(ns+"name",".XtraMexcAccessibilityService");svc.set(ns+"permission","android.permission.BIND_ACCESSIBILITY_SERVICE");svc.set(ns+"exported","true")
+            svc=ET.SubElement(app,"service");svc.set(ns+"name",package+".XtraMexcAccessibilityService");svc.set(ns+"permission","android.permission.BIND_ACCESSIBILITY_SERVICE");svc.set(ns+"exported","true")
             fil=ET.SubElement(svc,"intent-filter");act=ET.SubElement(fil,"action");act.set(ns+"name","android.accessibilityservice.AccessibilityService")
             md=ET.SubElement(svc,"meta-data");md.set(ns+"name","android.accessibilityservice");md.set(ns+"resource","@xml/xtra_mexc_accessibility")
           tree.write(mf,encoding="utf-8",xml_declaration=True)
