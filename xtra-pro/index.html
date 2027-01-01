@@ -482,7 +482,16 @@ async function scan(){
   render();
   notifyLocalSignals();
   checkPaperStops();
-  $('updated').textContent=(br.status==='fulfilled'||mr.status==='fulfilled')?'Son güncelleme '+new Date().toLocaleTimeString('tr-TR'):'Veri bağlantısı hatası · Binance: '+(br.reason?.message||'yanıt yok')+' · MEXC: '+(mr.reason?.message||'yanıt yok');
+  const binanceOk=br.status==='fulfilled'&&Array.isArray(br.value);
+  const mexcOk=mr.status==='fulfilled'&&mr.value&&Array.isArray(mr.value.data);
+  const errors=[];
+  if(!binanceOk)errors.push('Binance: '+(br.reason?.message||'beklenmeyen veri biçimi'));
+  if(!mexcOk)errors.push('MEXC: '+(mr.reason?.message||'beklenmeyen veri biçimi'));
+  $('updated').textContent=binanceOk&&mexcOk?'İki borsa güncellendi · '+new Date().toLocaleTimeString('tr-TR'):errors.length===2?'Bağlantı hatası · '+errors.join(' · '):'Kısmi bağlantı · '+errors.join(' · ');
+  const cloudState=$('cloudState');
+  if(cloudState&&errors.length){cloudState.textContent='⚠ '+errors.join(' · ');cloudState.style.color='var(--red)'}
+  else if(cloudState){cloudState.textContent='● VERİ GELİYOR';cloudState.style.color='var(--green)'}
+  loadCloudScanner();
   
  }catch(e){$('updated').textContent='Veri hatası: '+(e.message||'bağlantı kurulamadı');console.error('XTRA scan error',e)}
  finally{if(btn)btn.disabled=false}
