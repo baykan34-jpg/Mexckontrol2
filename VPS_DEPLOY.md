@@ -23,6 +23,7 @@ The worker continuously scans Binance and MEXC and stores its SQLite database un
 6. Start with `docker compose -f docker-compose.vps.yml up -d --build`.
 7. Check `docker compose -f docker-compose.vps.yml ps` and `docker compose -f docker-compose.vps.yml logs --tail=100 worker`.
 8. Verify `https://YOUR_DOMAIN/health`, then verify authenticated app endpoints from the Android app.
+9. In XTRA TRADE PRO open **Ayarlar → Bulut sunucu adresi**, enter `https://YOUR_DOMAIN`, and save it. The app stores this endpoint on the device and sends market-data requests directly to the configured HTTPS worker; the worker's CORS policy allows the app's required headers.
 
 The Compose file keeps SQLite in the named `xtra_data` volume and restarts the worker after host/container restarts. Caddy obtains and renews HTTPS certificates automatically after DNS and firewall setup.
 
@@ -40,5 +41,7 @@ The Compose file keeps SQLite in the named `xtra_data` volume and restarts the w
 Back up the `xtra_data` Docker volume regularly to storage outside this VPS. Test restoring a backup before relying on it. Keep the previous image/release available for rollback. Do not delete the Railway database until the VPS database has been copied and verified.
 
 ## Important limitation
+
+The Android dashboard now has a configurable cloud endpoint under Settings, so after VPS deployment the app can be pointed to the new HTTPS host without hard-coding Railway into the dashboard. The endpoint is stored locally on that device.
 
 This repository change prepares the deployment path only. It does not create a VPS, configure DNS, migrate Railway's existing database, or transfer MEXC credentials. Those steps require access to the provider account and explicit handling of secrets.
