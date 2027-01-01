@@ -463,19 +463,22 @@ jobs:
           const fs = require('fs');
           const vm = require('vm');
           const html = fs.readFileSync('xtra-pro/index.html', 'utf8');
-          const script = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)].map(x => x[1]).join('\\n');
+          const a = html.indexOf('<script');
+          const b = html.indexOf('>', a);
+          const c = html.indexOf('</script>', b);
+          if (a < 0 || b < 0 || c < 0) throw new Error('Dashboard script not found');
+          const script = html.slice(b + 1, c);
           function extract(name, nextName) {
             const start = script.indexOf('function ' + name + '(');
-            if (start < 0) throw new Error('Missing signal function: ' + name);
             const end = script.indexOf('function ' + nextName + '(', start + 1);
-            if (end < 0) throw new Error('Could not bound signal function: ' + name);
+            if (start < 0 || end < 0) throw new Error('Missing signal function: ' + name);
             return script.slice(start, end);
           }
-          const source = ['analyze:emaSeries','emaSeries:EMA','EMA:macdHistogram','macdHistogram:RSI','RSI:normSymbol'].map(x => {const [a,b]=x.split(':');return extract(a,b)}).join('\\n');
+          const source = ['analyze:emaSeries','emaSeries:EMA','EMA:macdHistogram','macdHistogram:RSI','RSI:normSymbol'].map(x => {const [p,q]=x.split(':');return extract(p,q)}).join('\\n');
           const sandbox = { Promise, Math, Number, Error, cloudApi: x => x, get: async url => {
             const rising = url.includes('BULL');
             const closes = Array.from({length:100}, (_,i) => rising ? 100+i*1.2+Math.sin(i)*0.2 : 220-i*1.2+Math.sin(i)*0.2);
-            return closes.map((c,i) => [i,c,c+1,c-1,c,1000]);
+            return closes.map((v,i) => [i,v,v+1,v-1,v,1000]);
           }};
           vm.createContext(sandbox);
           vm.runInContext(source, sandbox);
