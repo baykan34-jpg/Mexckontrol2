@@ -21,6 +21,16 @@ jobs:
           find app/src/main -type f | sort
           echo '--- Android source snippets ---'
           grep -R -n -E 'WebView|loadUrl|package ' app/src/main --include='*.java' --include='*.kt' | head -100 || true
+      - name: Inspect Android navigation integration points
+        run: |
+          echo '--- MANIFEST ---'
+          cat app/src/main/AndroidManifest.xml
+          echo '--- MAIN ACTIVITY ---'
+          find app/src/main/java -name 'MainActivity.java' -o -name '*.java' | while read f; do
+            if grep -q 'WebView' "$f"; then echo "FILE: $f"; sed -n '1,240p' "$f"; fi
+          done
+          echo '--- GRADLE ---'
+          cat app/build.gradle
       - name: Apply XTRA TRADE PRO dashboard
         run: |
           mkdir -p app/src/main/assets
