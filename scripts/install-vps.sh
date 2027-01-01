@@ -31,6 +31,8 @@ apt-get install -y git ca-certificates curl openssl ufw docker.io docker-compose
 systemctl enable --now docker
 
 # Preserve SSH access before enabling the firewall.
+ufw default deny incoming
+ufw default allow outgoing
 ufw allow OpenSSH
 ufw allow 80/tcp
 ufw allow 443/tcp
