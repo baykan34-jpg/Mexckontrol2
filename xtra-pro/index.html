@@ -497,7 +497,7 @@ try{if(window.XtraNotifications&&getAppToken())XtraNotifications.setCloudToken(g
 let seenEmergencyIds=new Set();
 try{JSON.parse(localStorage.getItem('xtraSeenEmergencyIds')||'[]').forEach(x=>seenEmergencyIds.add(String(x)));}catch(e){}
 function refreshSettingsStatus(){let p="Android bildirim köprüsü bulunamadı.";try{p=window.XtraNotifications?(XtraNotifications.hasPermission()?"Android bildirim izni açık.":"Android bildirim izni kapalı veya bekliyor."):"Android bildirim köprüsü bulunamadı.";}catch(e){}$('settingsNotificationStatus').textContent=p;$('signalNotificationStatus').textContent=p;$('settingsTokenStatus').textContent=getAppToken()?"Bulut erişim anahtarı bu cihazda kayıtlı.":"Bulut erişim anahtarı kayıtlı değil.";}
-async async function enableSignalNotifications(){
+async function enableSignalNotifications(){
  try{
   if(window.XtraNotifications){XtraNotifications.requestPermission();setTimeout(()=>{const ok=XtraNotifications.hasPermission();$('signalNotificationStatus').textContent=ok?'Sinyal bildirimleri etkin. Yeni LONG / SHORT sinyalleri bildirilecek.':'Bildirim izni bekleniyor veya kapalı.';refreshSettingsStatus();},900);return;}
   if('Notification' in window){const p=await Notification.requestPermission();$('signalNotificationStatus').textContent=p==='granted'?'Sinyal bildirimleri etkin.':'Bildirim izni verilmedi.';}else $('signalNotificationStatus').textContent='Bu cihazda bildirim desteği bulunamadı.';
