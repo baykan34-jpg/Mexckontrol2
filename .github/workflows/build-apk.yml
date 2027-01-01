@@ -238,10 +238,21 @@ jobs:
               String clean=contract==null?"":contract.trim().toUpperCase(java.util.Locale.ROOT);
               if(!clean.matches("[A-Z0-9]{2,20}_USDT"))throw new IllegalArgumentException("Geçersiz MEXC sözleşmesi");
               activity.getSharedPreferences("xtra_native",0).edit().putString("mexc_target_contract",clean).putLong("mexc_target_time",System.currentTimeMillis()).apply();
-              android.content.Intent view=new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://www.mexc.com/futures/"+clean));
-              view.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-              activity.startActivity(view);
-              android.widget.Toast.makeText(activity,clean+" Futures sözleşmesi bağlantısı açıldı. MEXC uygulaması bağlantıyı destekliyorsa doğrudan o sözleşmeye gider; aksi halde web sayfası açılır. Emir gönderilmez.",android.widget.Toast.LENGTH_LONG).show();
+              android.content.Intent query=new android.content.Intent(android.content.Intent.ACTION_MAIN);query.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+              android.content.pm.ResolveInfo selected=null;
+              for(android.content.pm.ResolveInfo candidate:activity.getPackageManager().queryIntentActivities(query,0)){
+                CharSequence label=candidate.loadLabel(activity.getPackageManager());
+                String appLabel=label==null?"":label.toString().toLowerCase(java.util.Locale.ROOT);
+                String packageName=candidate.activityInfo.packageName.toLowerCase(java.util.Locale.ROOT);
+                if(appLabel.contains("mexc")||packageName.contains("mexc")){selected=candidate;break;}
+              }
+              if(selected==null)throw new IllegalStateException("Yüklü MEXC uygulaması bulunamadı");
+              android.content.Intent launch=new android.content.Intent(android.content.Intent.ACTION_MAIN);
+              launch.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+              launch.setComponent(new android.content.ComponentName(selected.activityInfo.packageName,selected.activityInfo.name));
+              launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+              activity.startActivity(launch);
+              android.widget.Toast.makeText(activity,clean+" seçildi. MEXC uygulaması açılıyor; sözleşme geçişi erişilebilirlik servisiyle denenecek. Emir gönderilmez.",android.widget.Toast.LENGTH_LONG).show();
             }catch(Exception e){android.widget.Toast.makeText(activity,"MEXC açılamadı: "+e.getMessage(),android.widget.Toast.LENGTH_LONG).show();}});
           }'''
           src=src[:start]+method+src[end:]
