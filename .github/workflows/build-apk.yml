@@ -238,6 +238,13 @@ jobs:
               String clean=contract==null?"":contract.trim().toUpperCase(java.util.Locale.ROOT);
               if(!clean.matches("[A-Z0-9]{2,20}_USDT"))throw new IllegalArgumentException("Geçersiz MEXC sözleşmesi");
               activity.getSharedPreferences("xtra_native",0).edit().putString("mexc_target_contract",clean).putLong("mexc_target_time",System.currentTimeMillis()).putInt("mexc_nav_stage",0).putString("mexc_nav_status","PENDING").apply();
+              if(!XtraMexcAccessibilityService.isEnabled(activity)){
+                android.content.Intent settings=new android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                settings.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(settings);
+                android.widget.Toast.makeText(activity,"İlk kullanım: XTRA TRADE PRO hizmetini Erişilebilirlik ayarlarından etkinleştir. Sonra uygulamaya dönüp MEXC'yi tekrar aç.",android.widget.Toast.LENGTH_LONG).show();
+                return;
+              }
               android.content.Intent query=new android.content.Intent(android.content.Intent.ACTION_MAIN);query.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
               android.content.pm.ResolveInfo selected=null;
               for(android.content.pm.ResolveInfo candidate:activity.getPackageManager().queryIntentActivities(query,0)){
