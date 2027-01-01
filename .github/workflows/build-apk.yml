@@ -257,7 +257,7 @@ jobs:
           }'''
           src=src[:start]+method+src[end:]
           java.write_text(src)
-                    service='''package PACKAGE;
+          service='''package PACKAGE;
           import android.accessibilityservice.AccessibilityService;
           import android.accessibilityservice.AccessibilityServiceInfo;
           import android.content.Context;
