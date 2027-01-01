@@ -219,6 +219,89 @@ jobs:
           tree.write(manifest,encoding="utf-8",xml_declaration=True)
           print("Native notification bridge and 15-minute background signal and incident notification polling installed.")
           PY
+      - name: Add opt-in MEXC contract navigation service
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root=Path("app/src/main")
+          java=next((root/"java").rglob("XtraNotifications.java"))
+          src=java.read_text()
+          start=src.find("@JavascriptInterface public void openMexcContract(")
+          if start<0: raise SystemExit("openMexcContract missing")
+          end=src.find("\n          }",start)
+          if end<0: raise SystemExit("method end missing")
+          method='''@JavascriptInterface public void openMexcContract(String contract,String side,String entry,String stop,String target,String leverage){
+            activity.runOnUiThread(()->{try{
+              String clean=contract==null?"":contract.trim().toUpperCase(java.util.Locale.ROOT);
+              if(!clean.matches("[A-Z0-9]{2,20}_USDT"))throw new IllegalArgumentException("Geçersiz MEXC sözleşmesi");
+              activity.getSharedPreferences("xtra_native",0).edit().putString("mexc_target_contract",clean).putLong("mexc_target_time",System.currentTimeMillis()).apply();
+              android.content.Intent q=new android.content.Intent(android.content.Intent.ACTION_MAIN);q.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+              android.content.pm.ResolveInfo hit=null;
+              for(android.content.pm.ResolveInfo r:activity.getPackageManager().queryIntentActivities(q,0)){CharSequence l=r.loadLabel(activity.getPackageManager());if(l!=null&&l.toString().toLowerCase(java.util.Locale.ROOT).contains("mexc")){hit=r;break;}}
+              if(hit==null)throw new IllegalStateException("MEXC uygulaması bulunamadı");
+              android.content.Intent launch=new android.content.Intent(android.content.Intent.ACTION_MAIN);launch.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+              launch.setComponent(new android.content.ComponentName(hit.activityInfo.packageName,hit.activityInfo.name));launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);activity.startActivity(launch);
+              if(!XtraMexcAccessibilityService.isEnabled(activity)){android.widget.Toast.makeText(activity,"Sözleşme seçimi için XTRA TRADE PRO erişilebilirlik iznini açın.",android.widget.Toast.LENGTH_LONG).show();activity.startActivity(new android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+              else android.widget.Toast.makeText(activity,"MEXC açıldı; "+clean+" sözleşmesine geçiş deneniyor. Emir gönderilmez.",android.widget.Toast.LENGTH_LONG).show();
+            }catch(Exception e){android.widget.Toast.makeText(activity,"MEXC açılamadı: "+e.getMessage(),android.widget.Toast.LENGTH_LONG).show();}});
+          }'''
+          src=src[:start]+method+src[end:]
+          java.write_text(src)
+          service='''package com.mexc.kontrol;
+          import android.accessibilityservice.AccessibilityService;
+          import android.accessibilityservice.AccessibilityServiceInfo;
+          import android.content.Context;
+          import android.os.Bundle;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.view.accessibility.AccessibilityNodeInfo;
+          import java.util.Locale;
+          public class XtraMexcAccessibilityService extends AccessibilityService {
+            private long last=0;
+            public static boolean isEnabled(Context c){
+              String id=c.getPackageName()+"/"+XtraMexcAccessibilityService.class.getName();
+              String v=android.provider.Settings.Secure.getString(c.getContentResolver(),android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+              return v!=null&&v.toLowerCase(Locale.ROOT).contains(id.toLowerCase(Locale.ROOT));
+            }
+            @Override protected void onServiceConnected(){AccessibilityServiceInfo i=new AccessibilityServiceInfo();i.eventTypes=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED|AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;i.feedbackType=AccessibilityServiceInfo.FEEDBACK_GENERIC;i.flags=AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS|AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;i.notificationTimeout=350;setServiceInfo(i);}
+            @Override public void onAccessibilityEvent(AccessibilityEvent e){
+              if(System.currentTimeMillis()-last<850||e.getPackageName()==null||!e.getPackageName().toString().toLowerCase(Locale.ROOT).contains("mexc"))return;
+              android.content.SharedPreferences p=getSharedPreferences("xtra_native",0);String sym=p.getString("mexc_target_contract","");if(sym.isEmpty()||System.currentTimeMillis()-p.getLong("mexc_target_time",0)>90000)return;
+              AccessibilityNodeInfo r=getRootInActiveWindow();if(r==null)return;
+              if(click(r,new String[]{"Futures","Futures Trading","Vadeli İşlemler","Vadeli"})){last=System.currentTimeMillis();return;}
+              if(click(r,new String[]{"Search","Search contract","Ara","Sözleşme ara"})){last=System.currentTimeMillis();return;}
+              if(fill(r,sym)){last=System.currentTimeMillis();return;}
+              if(click(r,new String[]{sym,sym.replace("_",""),sym.replace("_USDT","/USDT")})){p.edit().remove("mexc_target_contract").remove("mexc_target_time").apply();last=System.currentTimeMillis();}
+            }
+            private boolean click(AccessibilityNodeInfo n,String[] labels){
+              if(n==null)return false;CharSequence t=n.getText(),d=n.getContentDescription();String a=t==null?"":t.toString().trim(),b=d==null?"":d.toString().trim();
+              for(String s:labels)if(s.equalsIgnoreCase(a)||s.equalsIgnoreCase(b)){AccessibilityNodeInfo x=n;while(x!=null){if(x.isClickable())return x.performAction(AccessibilityNodeInfo.ACTION_CLICK);x=x.getParent();}}
+              for(int i=0;i<n.getChildCount();i++)if(click(n.getChild(i),labels))return true;return false;
+            }
+            private boolean fill(AccessibilityNodeInfo n,String v){if(n==null)return false;if(n.isEditable()&&n.isFocused()){Bundle b=new Bundle();b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,v);return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b);}for(int i=0;i<n.getChildCount();i++)if(fill(n.getChild(i),v))return true;return false;}
+            @Override public void onInterrupt(){}
+          }'''
+          (java.parent/"XtraMexcAccessibilityService.java").write_text(service)
+          res=root/"res"/"xml";res.mkdir(parents=True,exist_ok=True)
+          (res/"xtra_mexc_accessibility.xml").write_text('''<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+            android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+            android:accessibilityFeedbackType="feedbackGeneric"
+            android:notificationTimeout="350"
+            android:canRetrieveWindowContent="true"
+            android:description="@string/xtra_accessibility_description"
+            android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows" />''')
+          strings=root/"res"/"values"/"strings.xml"
+          s=strings.read_text() if strings.exists() else "<resources>\\n</resources>\\n"
+          if "xtra_accessibility_description" not in s:s=s.replace("</resources>",'<string name="xtra_accessibility_description">XTRA seçtiğiniz MEXC sözleşmesini bulmak için ekran metinlerini kullanır. Emir açmaz veya onaylamaz.</string>\\n</resources>')
+          strings.write_text(s)
+          mf=root/"AndroidManifest.xml";tree=ET.parse(mf);app=tree.getroot().find("application");ns="{http://schemas.android.com/apk/res/android}"
+          if not any(x.get(ns+"name")==".XtraMexcAccessibilityService" for x in app.findall("service")):
+            svc=ET.SubElement(app,"service");svc.set(ns+"name",".XtraMexcAccessibilityService");svc.set(ns+"permission","android.permission.BIND_ACCESSIBILITY_SERVICE");svc.set(ns+"exported","true")
+            fil=ET.SubElement(svc,"intent-filter");act=ET.SubElement(fil,"action");act.set(ns+"name","android.accessibilityservice.AccessibilityService")
+            md=ET.SubElement(svc,"meta-data");md.set(ns+"name","android.accessibilityservice");md.set(ns+"resource","@xml/xtra_mexc_accessibility")
+          tree.write(mf,encoding="utf-8",xml_declaration=True)
+          print("Opt-in navigation service added; it never interacts with order controls.")
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
