@@ -1,0 +1,4 @@
+{$XTRA_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy worker:8080
+}
