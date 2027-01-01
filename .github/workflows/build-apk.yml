@@ -425,6 +425,25 @@ jobs:
           test -n "$APKSIGNER"
           "$APKSIGNER" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android app/build/outputs/apk/debug/app-debug.apk
           "$APKSIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
+      - name: Android emulator launch smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -n com.mexc.kontrol/com.mexc.kontrol.MainActivity
+            sleep 12
+            adb shell pidof com.mexc.kontrol
+            adb logcat -d -t 2500 > /tmp/xtra-emulator-log.txt
+            if grep -E "FATAL EXCEPTION|Process: com.mexc.kontrol" /tmp/xtra-emulator-log.txt; then
+              echo "Android app crashed during launch smoke test."
+              exit 1
+            fi
+            adb shell dumpsys activity activities | grep -F "com.mexc.kontrol"
+            echo "Android emulator launch smoke test passed."
       - name: Publish permanent APK release for in-app updates
         uses: softprops/action-gh-release@v2
         with:
