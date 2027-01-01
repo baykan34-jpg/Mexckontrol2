@@ -841,8 +841,8 @@ document.addEventListener('DOMContentLoaded',()=>{loadFlowCoins();setInterval(lo
 /* The category navigation is defined once above; do not override it here. */
 
 async function startAppUpdate(){const el=document.getElementById('appUpdateStatus');if(el)el.textContent='Son sürüm bağlantısı hazırlanıyor…';try{if(window.XtraNotifications&&typeof XtraNotifications.openUpdate==='function'){if(el)el.textContent='Android indirme ekranı açılıyor…';XtraNotifications.openUpdate();return;}const url='https://github.com/baykan34-jpg/Mexckontrol2/releases/latest/download/app-debug.apk';window.location.href=url;if(el)el.textContent='Güncelleme indirme bağlantısı açıldı.';}catch(e){if(el)el.textContent='Güncelleme açılamadı. İnternet bağlantısını kontrol et.';}}
-// Explicit user request: auto-start cloud market scanning on app launch when the device token is already saved. Scanner only; no exchange orders.
-if(getAppToken()){setCloudScanning(true);}else{$('scanControlStatus').textContent='Bot taramasını etkinleştirmek için bulut erişim anahtarını kaydet.';}
+// Start local market scanning on launch without requiring a cloud token. Public Binance/MEXC market data is fetched by the Android bridge; cloud token is only for optional cloud features.
+if(localScanningEnabled){setCloudScanning(true);}else{$('scanControlStatus').textContent='Yerel tarama kapalı. Başlatmak için Taramayı başlat düğmesine dokun.';}
 </script></body></html>
 <style>
 /* Compact, readable signal list */
