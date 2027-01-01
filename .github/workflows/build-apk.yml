@@ -252,50 +252,62 @@ jobs:
               launch.setComponent(new android.content.ComponentName(selected.activityInfo.packageName,selected.activityInfo.name));
               launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
               activity.startActivity(launch);
-              android.widget.Toast.makeText(activity,clean+" seçildi. MEXC uygulaması açılıyor; sözleşme geçişi erişilebilirlik servisiyle denenecek. Emir gönderilmez.",android.widget.Toast.LENGTH_LONG).show();
+              android.widget.Toast.makeText(activity,"MEXC uygulaması açılıyor. Sözleşme geçişi henüz doğrulanmadı; emir gönderilmez.",android.widget.Toast.LENGTH_LONG).show();
             }catch(Exception e){android.widget.Toast.makeText(activity,"MEXC açılamadı: "+e.getMessage(),android.widget.Toast.LENGTH_LONG).show();}});
           }'''
           src=src[:start]+method+src[end:]
           java.write_text(src)
           service='''package PACKAGE;
-          import android.accessibilityservice.AccessibilityService;
-          import android.accessibilityservice.AccessibilityServiceInfo;
-          import android.content.Context;
-          import android.os.Bundle;
-          import android.view.accessibility.AccessibilityEvent;
-          import android.view.accessibility.AccessibilityNodeInfo;
-          import java.util.Locale;
-          public class XtraMexcAccessibilityService extends AccessibilityService {
-            private long last=0;
-            public static boolean isEnabled(Context c){
-              android.view.accessibility.AccessibilityManager manager=(android.view.accessibility.AccessibilityManager)c.getSystemService(Context.ACCESSIBILITY_SERVICE);
-              if(manager==null)return false;
-              String expectedPackage=c.getPackageName();
-              String expectedClass=XtraMexcAccessibilityService.class.getName();
-              for(android.accessibilityservice.AccessibilityServiceInfo info:manager.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
-                android.content.pm.ResolveInfo resolved=info.getResolveInfo();
-                if(resolved!=null&&resolved.serviceInfo!=null&&expectedPackage.equals(resolved.serviceInfo.packageName)&&expectedClass.equals(resolved.serviceInfo.name))return true;
-              }
-              return false;
-            }
-            @Override protected void onServiceConnected(){AccessibilityServiceInfo i=new AccessibilityServiceInfo();i.eventTypes=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED|AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;i.feedbackType=AccessibilityServiceInfo.FEEDBACK_GENERIC;i.flags=AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS|AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;i.notificationTimeout=350;setServiceInfo(i);}
-            @Override public void onAccessibilityEvent(AccessibilityEvent e){
-              if(System.currentTimeMillis()-last<850||e.getPackageName()==null||!e.getPackageName().toString().toLowerCase(Locale.ROOT).contains("mexc"))return;
-              android.content.SharedPreferences p=getSharedPreferences("xtra_native",0);String sym=p.getString("mexc_target_contract","");if(sym.isEmpty()||System.currentTimeMillis()-p.getLong("mexc_target_time",0)>90000)return;
-              AccessibilityNodeInfo r=getRootInActiveWindow();if(r==null)return;
-              if(click(r,new String[]{"Futures","Futures Trading","Vadeli İşlemler","Vadeli"})){last=System.currentTimeMillis();return;}
-              if(click(r,new String[]{"Search","Search contract","Ara","Sözleşme ara"})){last=System.currentTimeMillis();return;}
-              if(fill(r,sym)){last=System.currentTimeMillis();return;}
-              if(click(r,new String[]{sym,sym.replace("_",""),sym.replace("_USDT","/USDT")})){p.edit().remove("mexc_target_contract").remove("mexc_target_time").apply();last=System.currentTimeMillis();}
-            }
-            private boolean click(AccessibilityNodeInfo n,String[] labels){
-              if(n==null)return false;CharSequence t=n.getText(),d=n.getContentDescription();String a=t==null?"":t.toString().trim(),b=d==null?"":d.toString().trim();
-              for(String s:labels)if(s.equalsIgnoreCase(a)||s.equalsIgnoreCase(b)){AccessibilityNodeInfo x=n;while(x!=null){if(x.isClickable())return x.performAction(AccessibilityNodeInfo.ACTION_CLICK);x=x.getParent();}}
-              for(int i=0;i<n.getChildCount();i++)if(click(n.getChild(i),labels))return true;return false;
-            }
-            private boolean fill(AccessibilityNodeInfo n,String v){if(n==null)return false;if(n.isEditable()&&n.isFocused()){Bundle b=new Bundle();b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,v);return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b);}for(int i=0;i<n.getChildCount();i++)if(fill(n.getChild(i),v))return true;return false;}
-            @Override public void onInterrupt(){}
-          }'''
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.Locale;
+public class XtraMexcAccessibilityService extends AccessibilityService {
+  private long last=0;
+  public static boolean isEnabled(Context c){
+    android.view.accessibility.AccessibilityManager manager=(android.view.accessibility.AccessibilityManager)c.getSystemService(Context.ACCESSIBILITY_SERVICE);
+    if(manager==null)return false;
+    String pkg=c.getPackageName(), cls=XtraMexcAccessibilityService.class.getName();
+    for(AccessibilityServiceInfo info:manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
+      android.content.pm.ResolveInfo r=info.getResolveInfo();
+      if(r!=null&&r.serviceInfo!=null&&pkg.equals(r.serviceInfo.packageName)&&cls.equals(r.serviceInfo.name))return true;
+    } return false;
+  }
+  @Override protected void onServiceConnected(){AccessibilityServiceInfo i=new AccessibilityServiceInfo();i.eventTypes=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED|AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;i.feedbackType=AccessibilityServiceInfo.FEEDBACK_GENERIC;i.flags=AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS|AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;i.notificationTimeout=500;setServiceInfo(i);}
+  @Override public void onAccessibilityEvent(AccessibilityEvent e){
+    if(System.currentTimeMillis()-last<1000||e.getPackageName()==null||!e.getPackageName().toString().toLowerCase(Locale.ROOT).contains("mexc"))return;
+    SharedPreferences p=getSharedPreferences("xtra_native",0);String sym=p.getString("mexc_target_contract","");
+    if(sym.isEmpty()||System.currentTimeMillis()-p.getLong("mexc_target_time",0)>90000)return;
+    AccessibilityNodeInfo root=getRootInActiveWindow();if(root==null)return;
+    int stage=p.getInt("mexc_nav_stage",0); boolean acted=false;
+    if(stage==0){acted=click(root,new String[]{"Futures","Futures Trading","Vadeli İşlemler","Vadeli"});if(acted)p.edit().putInt("mexc_nav_stage",1).apply();}
+    else if(stage==1){acted=click(root,new String[]{"Search contract","Search","Ara","Sözleşme ara"});if(acted)p.edit().putInt("mexc_nav_stage",2).apply();}
+    else if(stage==2){acted=focusSearch(root);if(acted)p.edit().putInt("mexc_nav_stage",3).apply();}
+    else if(stage==3){acted=fillFocused(root,sym);if(acted)p.edit().putInt("mexc_nav_stage",4).apply();}
+    else if(stage==4){acted=click(root,new String[]{sym,sym.replace("_",""),sym.replace("_USDT","/USDT"),sym.replace("_USDT","USDT")});if(acted)p.edit().remove("mexc_target_contract").remove("mexc_target_time").remove("mexc_nav_stage").apply();}
+    if(acted)last=System.currentTimeMillis();
+  }
+  private boolean click(AccessibilityNodeInfo n,String[] labels){
+    if(n==null)return false;CharSequence t=n.getText(),d=n.getContentDescription();String a=t==null?"":t.toString().trim(),b=d==null?"":d.toString().trim();
+    for(String v:labels)if(v.equalsIgnoreCase(a)||v.equalsIgnoreCase(b)){AccessibilityNodeInfo x=n;while(x!=null){if(x.isClickable())return x.performAction(AccessibilityNodeInfo.ACTION_CLICK);x=x.getParent();}}
+    for(int i=0;i<n.getChildCount();i++)if(click(n.getChild(i),labels))return true;return false;
+  }
+  private boolean focusSearch(AccessibilityNodeInfo n){
+    if(n==null)return false;
+    if(n.isEditable())return n.isFocused()||n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+    for(int i=0;i<n.getChildCount();i++)if(focusSearch(n.getChild(i)))return true;return false;
+  }
+  private boolean fillFocused(AccessibilityNodeInfo n,String value){
+    if(n==null)return false;
+    if(n.isEditable()&&n.isFocused()){Bundle b=new Bundle();b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value);return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b);}
+    for(int i=0;i<n.getChildCount();i++)if(fillFocused(n.getChild(i),value))return true;return false;
+  }
+  @Override public void onInterrupt(){}
+}'''
           (java.parent/"XtraMexcAccessibilityService.java").write_text(service.replace("PACKAGE", package))
           res=root/"res"/"xml";res.mkdir(parents=True,exist_ok=True)
           (res/"xtra_mexc_accessibility.xml").write_text('''<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
