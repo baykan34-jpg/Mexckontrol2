@@ -4,7 +4,7 @@ name: Build XTRA TRADE PRO APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, xtra-trade-pro, xtra-auto-execution-safety]
+    branches: [main, xtra-trade-pro, xtra-auto-execution-safety, xtra-live-market-fix]
 
 permissions:
   contents: write
